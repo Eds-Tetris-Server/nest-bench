@@ -182,8 +182,7 @@ header .inside { padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem
 footer { padding: .35rem 1rem; font-size: .75rem; color: var(--soft); border-top: 1px solid var(--line); }
 footer.inside { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem 1.5rem; }
 footer .made { order: 2; margin-left: auto; white-space: nowrap; }
-/* the lockup with a little clear space round it (the brand asks for one x) */
-footer .made img { display: inline-block; vertical-align: middle; height: 28px; width: auto; margin: 0 .3rem; }
+footer .made img { display: inline-block; vertical-align: middle; height: 18px; width: auto; margin: 0 0 .15rem .3rem; }
 footer p { margin: 0; }
 main { display: grid; grid-template-columns: clamp(22rem, 25vw, 29rem) minmax(0, 1fr) clamp(18rem, 20vw, 23rem); }
 main > section { grid-row: 1; overflow: auto; padding: 0 1rem 1rem; background: var(--card); overflow-wrap: anywhere; }

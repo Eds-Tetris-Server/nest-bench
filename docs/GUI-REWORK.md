@@ -36,5 +36,5 @@ by part; `job.result.names` has each sheet's material (when nested by material).
 - Sheet library: on or off per job type ("Sheet library for … jobs"; off for Printed by default: it hides the library,
   the starting sheet and Save as cut). Sheets of another size than the job's are greyed out and listed last.
 - Logo: nest-bench's own mark (`public/logo/nest-bench.svg`, also the favicon): a lagoon sheet with an L plate and a disc
-  nested in its corner, in the Spunwave colours. Footer: "nest-bench is a [spunwave lockup] project" (the kit's lockup,
-  white in dark mode).
+  nested in its corner, in the Spunwave colours. Footer: "nest-bench is [a spunwave project]" (Jupiter's by-spunwave artwork;
+  the light version is the same with the lockup's ink and lagoon).
