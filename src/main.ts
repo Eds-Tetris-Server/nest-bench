@@ -10,6 +10,7 @@ import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
 import { describePlate } from "./import/step/describe.ts";
+import { withoutTooBig } from "./fits.ts";
 import { type Plate, type StepWrite, isStep, placeMatrix, readStep, stepLoaded, writeStep } from "./import/step/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
@@ -760,7 +761,15 @@ function startRun() {
   $("nestproblem").hidden = true;
   const e = toExport(job, parts);
   const groups = nestGroups(job, parts);
-  const exports = groups.length ? groups.map((g, k) => groupExport(job, g, k === 0)) : [e];
+  // parts that surely fit on no sheet are left out of the nest (each cost nest-pack room for the others: fits.ts) and
+  // listed as too big; a job of only those is nested as it is, for nest-pack to say nothing fits
+  const setAside: string[] = [];
+  const exports = (groups.length ? groups.map((g, k) => groupExport(job, g, k === 0)) : [e]).map((x) => {
+    const w = withoutTooBig(x);
+    if (!w.e.parts.length) return x;
+    setAside.push(...w.tooBig);
+    return w.e;
+  });
   let error = e.parts.length ? undefined : "There are no parts to nest: add some files.";
   const datas: ExportData[] = [];
   exports.forEach((x, k) => {
@@ -770,7 +779,8 @@ function startRun() {
     else datas.push(p.data);
   });
   if (!error && !canWatch() && e.settings.maxSheets) error = "A limit on the sheets needs WebAssembly, which is off in this browser.";
-  const whole = groups.length && !error ? parseExport(joinedExport(job, parts)) : { data: datas[0], error: undefined };
+  // (what the layout is checked against: every part, those set aside too, so they are listed as left out)
+  const whole = groups.length && !error ? parseExport(joinedExport(job, parts)) : setAside.length && !error ? parseExport(e) : { data: datas[0], error: undefined };
   if (error || whole.error || !whole.data) {
     $("nestproblem").textContent = error ?? whole.error ?? "";
     $("nestproblem").hidden = false;
@@ -803,8 +813,8 @@ function startRun() {
     if (groups.length) {
       const j = joinLayouts(groups, bests, data!.settings as Layout["settings"]);
       sheetNames = j.names;
-      best = { layout: j.layout, sheets: j.sheets, tries, tooBig: bests.flatMap((x) => x?.tooBig ?? []) };
-    } else best = b;
+      best = { layout: j.layout, sheets: j.sheets, tries, tooBig: [...setAside, ...bests.flatMap((x) => x?.tooBig ?? [])] };
+    } else best = { ...b, tooBig: [...setAside, ...b.tooBig] };
     showBest(); showState();
     job.result = { layout: best.layout, sheets: best.sheets, efficiency: best.efficiency, madeFor, at: Date.now(), ...(sheetNames.length ? { names: sheetNames } : {}) };
     clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1000);
