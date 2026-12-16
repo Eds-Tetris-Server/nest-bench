@@ -40,7 +40,9 @@ function box(id: number, name: string, w: number, h: number, z: number): string 
 }
 
 /** A Bambu-like project: a 100 x 100 bed (pitch 120), plate 1 holds two 30 x 10 bars, plate 2 a 20 x 20 square. */
-export function project(): Uint8Array {
+/** A Bambu-like project: two bars on plate 1, a square on plate 2, a 100 mm bed. With filaments: the bars on filaments 1
+ * and 2, the square's two parts on both. */
+export function project(filaments = false): Uint8Array {
   const tr = (x: number, y: number) => `1 0 0 0 1 0 0 0 1 ${x} ${y} 0`;
   const model = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>` +
     box(1, "bar", 30, 10, 5) + box(2, "bar", 30, 10, 5) + box(3, "square", 20, 20, 3) + `</resources><build>` +
@@ -48,11 +50,14 @@ export function project(): Uint8Array {
   const plate = (n: number, objects: number[]) => `<plate><metadata key="plater_id" value="${n}"/><metadata key="plater_name" value="old ${n}"/><metadata key="locked" value="true"/>` +
     `<metadata key="thumbnail_file" value="Metadata/plate_${n}.png"/>` +
     objects.map((o) => `<model_instance><metadata key="object_id" value="${o}"/><metadata key="instance_id" value="0"/><metadata key="identify_id" value="${100 + o}"/></model_instance>`).join("") + `</plate>`;
-  const config = `<?xml version="1.0"?><config><object id="1"><metadata key="name" value="bar"/></object><object id="2"><metadata key="name" value="bar"/></object>` +
-    `<object id="3"><metadata key="name" value="square"/></object>${plate(1, [1, 2])}${plate(2, [3])}</config>`;
+  const ext = (k: number) => (filaments ? `<metadata key="extruder" value="${k}"/>` : "");
+  const config = `<?xml version="1.0"?><config><object id="1"><metadata key="name" value="bar"/>${ext(1)}</object><object id="2"><metadata key="name" value="bar"/>${ext(2)}</object>` +
+    `<object id="3"><metadata key="name" value="square"/>${ext(1)}${filaments ? `<part id="1" subtype="normal_part"></part><part id="2" subtype="normal_part">${ext(2)}</part>` : ""}</object>${plate(1, [1, 2])}${plate(2, [3])}</config>`;
+  const settings = { printable_area: ["0x0", "100x0", "100x100", "0x100"], bed_exclude_area: ["0x0", "10x0", "10x10", "0x10"],
+    ...(filaments ? { filament_colour: ["#F8E45C", "#000000FF"], filament_type: ["PLA", "PETG"], filament_settings_id: ["Porima PLA Yellow", "Generic PETG @BBL A1M"] } : {}) };
   return zipSync({
     "3D/3dmodel.model": strToU8(model), "Metadata/model_settings.config": strToU8(config),
-    "Metadata/project_settings.config": strToU8(JSON.stringify({ printable_area: ["0x0", "100x0", "100x100", "0x100"], bed_exclude_area: ["0x0", "10x0", "10x10", "0x10"] })),
+    "Metadata/project_settings.config": strToU8(JSON.stringify(settings)),
     "Metadata/plate_1.png": new Uint8Array(4), "Metadata/plate_2.gcode": new Uint8Array(4),
     "_rels/.rels": strToU8(`<Relationships><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/><Relationship Target="/Metadata/plate_1.png" Id="rel1" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/></Relationships>`),
   });

@@ -35,9 +35,14 @@ export function loopPieces(loop: Loop): Piece[] {
 }
 
 /** A part's thumbnail: its outline and holes, filled even-odd, fitting a box `size` px wide. */
-export function thumbnail(outline: Piece[], holes: Piece[][], w: number, h: number, size = 56): string {
+export function thumbnail(outline: Piece[], holes: Piece[][], w: number, h: number, size = 56, colour?: string): string {
   const pad = Math.max(w, h) * 0.04;
   const d = [outline, ...holes].map((l) => piecesPath(l)).join("");
   return `<svg class="thumb" width="${size}" height="${size}" viewBox="${n(-pad)} ${n(-h - pad)} ${n(w + 2 * pad)} ${n(h + 2 * pad)}" ` +
-    `role="img" aria-hidden="true"><path fill-rule="evenodd" vector-effect="non-scaling-stroke" d="${d}"/></svg>`;
+    `role="img" aria-hidden="true"><path fill-rule="evenodd" vector-effect="non-scaling-stroke"${fillOf(colour)} d="${d}"/></svg>`;
+}
+
+/** A part's own colour (its filament's) as an SVG fill, when it has one: the page's CSS draws the rest. */
+export function fillOf(colour?: string): string {
+  return colour && /^#[0-9a-f]{6}$/i.test(colour) ? ` fill="${colour}"` : "";
 }

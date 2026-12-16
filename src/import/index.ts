@@ -102,7 +102,7 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
         f = flatten(o.mmPerUnit === 1 ? b.tri : b.tri.map((v) => v * o.mmPerUnit), b.name, b.placed);
         byUnit.set(o.mmPerUnit, f);
       }
-      if (f.shape) f = { ...f, shape: { ...f.shape } };
+      if (f.shape) f = { ...f, shape: { ...f.shape, ...(b.material ? { material: b.material } : {}) } };
       if (f.shape) out.push(f.shape);
       else leftOut.push(`${b.name}: ${f.error}`);
     }

@@ -5,7 +5,7 @@ import type { ExportData, Layout, Part, Zone } from "nest-pack";
 import { loopPieces } from "./draw.ts";
 import type { Piece } from "./import/geom.ts";
 import { type Drawing, type ImportOptions, type ImportResult, type Kind, type Shape, defaultOptions, gather, importDrawing, kindOf, readDrawing } from "./import/index.ts";
-import { toPart } from "./import/parts.ts";
+import { type Material, toPart } from "./import/parts.ts";
 
 /** How a part may turn: any way nest-pack likes, only half turns (keeps a grain), or not at all. */
 export type Turn = "any" | "grain" | "none";
@@ -73,8 +73,13 @@ export interface JobPart {
   height?: number;
   /** A mesh's parts: the bodies the copies are, in copy order (copy k is members[k]; copies past them are clones). */
   members?: Shape[];
+  /** What it is made of, when its file says. */
+  material?: Material;
   edit: PartEdit;
 }
+
+/** A part as nest-layout writes it, with its material: nest-pack keeps fields it doesn't know, so the JSON carries it. */
+type PartWithMaterial = Part & { material?: string; colour?: string };
 
 // ---------------------------------------------------------------- reading the sources (kept while the text is the same)
 
@@ -137,8 +142,10 @@ export function jobParts(job: Job): JobPart[] {
       try { parts = (JSON.parse(s.text) as ExportData).parts || []; } catch { /* the review says so */ }
       parts.forEach((p) => {
         const key = `${s.id}:${p.id}`, edit = job.edits[key] || {};
+        const m = p as PartWithMaterial;
         out.push({
           key, source: s, found: p.copies, edit, outline: loopPieces(p.outline), holes: (p.holes || []).map(loopPieces),
+          ...(typeof m.material === "string" ? { material: { name: m.material, ...(typeof m.colour === "string" ? { colour: m.colour } : {}) } } : {}),
           part: applyEdit({ ...p }, edit, p.id, p.copies, job.grain),
         });
       });
@@ -152,10 +159,11 @@ export function jobParts(job: Job): JobPart[] {
       const key = keys[k], edit = job.edits[key] || {};
       // a mesh's parts are named by their bodies
       const name = shape.name ? shape.name : groups.length === 1 ? base(s.name) : shape.height !== undefined && shape.layers[0] ? shape.layers[0].replace(/^plate \d+ · /, "") : `${base(s.name)} ${k + 1}`;
+      const part: PartWithMaterial = applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count, job.grain);
+      if (shape.material) { part.material = shape.material.name; if (shape.material.colour) part.colour = shape.material.colour; }
       out.push({
         key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes, height: shape.height,
-        members: shape.move ? all : undefined,
-        part: applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count, job.grain),
+        members: shape.move ? all : undefined, material: shape.material, part,
       });
     });
   }

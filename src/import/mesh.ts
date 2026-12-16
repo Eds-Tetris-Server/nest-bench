@@ -4,7 +4,7 @@
 import { unzipSync, strFromU8 } from "fflate";
 import type { Units } from "./dxf.ts";
 import type { Piece, Pt } from "./geom.ts";
-import { type Shape, shapes } from "./parts.ts";
+import { type Material, type Shape, shapes } from "./parts.ts";
 import { parseXml, type El } from "./svg.ts";
 import ClipperLib, { type Path } from "clipper-lib";
 
@@ -19,6 +19,8 @@ export interface MeshBody {
   /** A 3MF's: which build item it is (in the root model's order), and its object. */
   item?: number;
   object?: string;
+  /** Its filament (a slicer 3MF's), or its base material (a plain 3MF's). */
+  material?: Material;
 }
 
 export interface MeshFile { bodies: MeshBody[]; units: Units; problems: string[] }
@@ -149,6 +151,17 @@ export function read3mf(bytes: Uint8Array): MeshFile {
   // plates: Bambu Studio and OrcaSlicer write which object is on which plate
   const plateOf = new Map<string, number>();
   const nameOf = new Map<string, string>();
+  // filaments: Bambu Studio and OrcaSlicer write each object's extruder (its parts' when they differ), and the
+  // filaments' names and colours in the project settings
+  const filamentOf = new Map<string, number[]>();
+  let filaments: { colour?: string[]; id?: string[]; kind?: string[] } = {};
+  const project = find("Metadata/project_settings.config");
+  if (project) {
+    try {
+      const j = JSON.parse(strFromU8(project));
+      filaments = { colour: j.filament_colour, id: j.filament_settings_id, kind: j.filament_type };
+    } catch { /* no filaments then */ }
+  }
   const settings = find("Metadata/model_settings.config");
   if (settings) {
     const doc = parseXml(strFromU8(settings));
@@ -156,6 +169,17 @@ export function read3mf(bytes: Uint8Array): MeshFile {
     for (const o of config?.children.filter((e) => e.name === "object") ?? []) {
       const n = o.children.find((c) => c.name === "metadata" && c.attrs.key === "name")?.attrs.value;
       if (n) nameOf.set(o.attrs.id, n);
+      const ext = (e: El) => e.children.find((c) => c.name === "metadata" && c.attrs.key === "extruder")?.attrs.value;
+      const own = +(ext(o) ?? 1) || 1;
+      // a part takes the object's filament unless it names its own; a modifier counts only when it names one
+      const ks = new Set<number>();
+      for (const p of o.children.filter((c) => c.name === "part")) {
+        const sub = p.attrs.subtype ?? "normal_part", k = ext(p);
+        if (sub === "normal_part") ks.add(+(k ?? own) || own);
+        else if (sub === "modifier_part" && k) ks.add(+k || own);
+      }
+      if (!ks.size) ks.add(own);
+      filamentOf.set(o.attrs.id, [...ks].sort((a, b) => a - b));
     }
     for (const plate of config?.children.filter((e) => e.name === "plate") ?? []) {
       const meta = (e: El, key: string) => e.children.find((c) => c.name === "metadata" && c.attrs.key === key)?.attrs.value;
@@ -166,6 +190,27 @@ export function read3mf(bytes: Uint8Array): MeshFile {
       }
     }
   }
+
+  const filament = (k: number): Material => {
+    const colour = filaments.colour?.[k - 1]?.slice(0, 7);
+    const kind = filaments.kind?.[k - 1];
+    const name = filaments.id?.[k - 1]?.replace(/ @.*$/, "").trim() || [kind, colour].filter(Boolean).join(" ") || `filament ${k}`;
+    return { name, ...(colour && /^#[0-9a-f]{6}$/i.test(colour) ? { colour } : {}), ...(kind ? { kind } : {}) };
+  };
+  const materialOf = (id: string, obj?: El): Material | undefined => {
+    const ks = filamentOf.get(id);
+    if (ks && filaments.id?.length) {
+      if (ks.length === 1) return filament(ks[0]);
+      return { name: `mixed: ${ks.map((k) => filament(k).name).join(" + ")}` };
+    }
+    // a plain 3MF: the object's base material
+    const pid = obj?.attrs.pid, res = model(rootPath)?.children.find((e) => local(e.name) === "resources");
+    const group = pid ? res?.children.find((e) => local(e.name) === "basematerials" && e.attrs.id === pid) : undefined;
+    const base = group?.children.filter((e) => local(e.name) === "base")[+(obj?.attrs.pindex ?? 0)];
+    if (!base) return undefined;
+    const colour = base.attrs.displaycolor?.slice(0, 7);
+    return { name: base.attrs.name || colour || "material", ...(colour && /^#[0-9a-f]{6}$/i.test(colour) ? { colour } : {}) };
+  };
 
   const bodies: MeshBody[] = [];
   const build = root.children.find((e) => local(e.name) === "build");
@@ -180,7 +225,8 @@ export function read3mf(bytes: Uint8Array): MeshFile {
     triangles(path, item.attrs.objectid, matrix3mf(item.attrs.transform), out);
     if (!out.length) continue;
     const name = nameOf.get(item.attrs.objectid) || obj?.attrs.name || `object ${item.attrs.objectid}`;
-    bodies.push({ name, tri: new Float64Array(out), plate: plateOf.get(item.attrs.objectid), placed: true, item: itemIndex, object: item.attrs.objectid });
+    const material = materialOf(item.attrs.objectid, obj);
+    bodies.push({ name, tri: new Float64Array(out), plate: plateOf.get(item.attrs.objectid), placed: true, item: itemIndex, object: item.attrs.objectid, ...(material ? { material } : {}) });
   }
   if (!bodies.length) throw new Error("This 3MF has nothing on its build plate.");
   // names told apart

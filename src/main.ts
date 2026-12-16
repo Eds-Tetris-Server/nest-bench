@@ -2,7 +2,7 @@
 // nest-pack is used only through its stable API (its API.md).
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import type { ExportData, Frame, Best } from "nest-pack";
-import { loopPieces, piecesPath, thumbnail } from "./draw.ts";
+import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { JOIN, type Kind, layerRole } from "./import/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
@@ -251,7 +251,7 @@ function previewSvg(r: NonNullable<ReturnType<typeof importOf>>, row = false): s
   const out: string[] = [];
   for (const s of r.shapes) {
     grow(s.at.x, s.at.y); grow(s.at.x + s.w, s.at.y + s.h);
-    out.push(`<path class="shape" fill-rule="evenodd" transform="translate(${s.at.x} ${-s.at.y})" d="${[s.outline, ...s.holes].map((l) => piecesPath(l)).join("")}"/>`);
+    out.push(`<path class="shape" fill-rule="evenodd"${fillOf(s.material?.colour)} transform="translate(${s.at.x} ${-s.at.y})" d="${[s.outline, ...s.holes].map((l) => piecesPath(l)).join("")}"/>`);
   }
   for (const c of r.open) {
     for (const p of c.pieces) { grow(p.a.x, p.a.y); grow(p.b.x, p.b.y); }
@@ -282,8 +282,14 @@ function renderParts() {
     const remove = el("button", { type: "button", className: "linkish small", textContent: e.removed ? "Put back" : "Leave out" });
     remove.addEventListener("click", () => { e.removed = !e.removed; edit(); });
     const thumb = el("td", { className: "thumbcell" });
-    thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h);
-    const tr = el("tr", { className: e.removed ? "removed" : "" }, thumb, el("td", {}, name, el("div", { className: "small", textContent: p.source.name })),
+    thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h, 56, p.material?.colour);
+    const from = el("div", { className: "small", textContent: p.source.name });
+    if (p.material) {
+      const sw = el("span", { className: "swatch" + (p.material.colour ? "" : " mixed"), title: p.material.colour ?? "several filaments" });
+      if (p.material.colour) sw.style.setProperty("--swatch", p.material.colour);
+      from.replaceChildren(sw, ` ${p.material.name}${p.material.kind && !p.material.name.includes(p.material.kind) ? ` (${p.material.kind})` : ""} · ${p.source.name}`);
+    }
+    const tr = el("tr", { className: e.removed ? "removed" : "" }, thumb, el("td", {}, name, from),
       el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, copies), el("td", {}, flip), el("td", {}, turn), el("td", {}, remove));
     return tr;
   });

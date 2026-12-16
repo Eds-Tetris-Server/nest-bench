@@ -78,7 +78,9 @@ header p { margin: 0; color: var(--soft); }
 .warnings { margin: 0 0 .6rem; padding-left: 1.2rem; color: var(--warn); }
 .view { background: var(--back); border-radius: .6rem; padding: .8rem; margin: 0 0 .6rem; }
 .preview svg { display: block; width: 100%; height: auto; max-height: 28rem; }
-.preview .shape { fill: color-mix(in srgb, var(--accent) 18%, transparent); stroke: var(--accent); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.preview .shape { stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.preview .shape[fill], .thumb path[fill] { fill-opacity: .85; stroke: color-mix(in srgb, var(--text) 55%, transparent); }
+.preview .shape:not([fill]) { fill: color-mix(in srgb, var(--accent) 18%, transparent); stroke: var(--accent); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .preview .open { fill: none; stroke: var(--bad); stroke-width: 3; vector-effect: non-scaling-stroke; }
 .preview .branch { fill: var(--bad); }
 
@@ -92,7 +94,7 @@ header p { margin: 0; color: var(--soft); }
 .partlist tr.removed td:not(:last-child) { opacity: .4; }
 .thumbcell { width: 4.2rem; }
 .thumb { display: block; }
-.thumb path { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); stroke-width: 1; }
+.thumb path:not([fill]) { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); stroke-width: 1; }
 @media (max-width: 40rem) {
   .partlist thead { display: none; }
   .partlist tr { display: grid; grid-template-columns: 4.2rem 1fr; border-top: 1px solid var(--line); padding: .4rem 0; }
@@ -159,3 +161,6 @@ header p { margin: 0; color: var(--soft); }
 .joblist li.current > .linkish { font-weight: 700; }
 
 footer { padding-top: 2rem !important; padding-bottom: 2rem !important; font-size: .88rem; color: var(--soft); }
+.swatch { display: inline-block; width: .8em; height: .8em; border-radius: .2em; vertical-align: -.05em; background: var(--swatch);
+  border: 1px solid color-mix(in srgb, var(--text) 40%, transparent); }
+.swatch.mixed { background: conic-gradient(#e01b24, #f8e45c, #2daf98, #3584e4, #e01b24); }
