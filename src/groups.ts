@@ -10,7 +10,8 @@ export interface Group { key: string; label: string; material?: Material; t?: nu
 const round = (t: number) => Math.round(t * 100) / 100;
 const keyOf = (p: JobPart) => `${p.material?.name ?? ""}|${p.part.t !== undefined ? round(p.part.t) : ""}`;
 
-/** The parts by material and thickness, most copies first; parts left out (no copies) count as none. */
+/** The parts by material and thickness, in an order that stays put: by material's name (none first), then thin to
+ * thick. (Most copies first made the part list and the sheets jump about whenever a copy count changed.) */
 export function partGroups(parts: JobPart[]): Group[] {
   const by = new Map<string, Group>();
   for (const p of parts) {
@@ -23,15 +24,22 @@ export function partGroups(parts: JobPart[]): Group[] {
     }
     g.parts.push(p); g.copies += p.part.copies;
   }
-  return [...by.values()].sort((a, b) => b.copies - a.copies);
+  return [...by.values()].sort((a, b) =>
+    (a.material?.name ?? "").localeCompare(b.material?.name ?? "") || (a.t ?? Infinity) - (b.t ?? Infinity) || a.label.localeCompare(b.label));
 }
 
-/** The groups to nest apart, most copies first (the first gets a partly used sheet, when there is one); none when the
- * job isn't split (one group, or switched off): nest it whole. */
+/** The groups to nest apart, in partGroups' order; none when the job isn't split (one group, or switched off): nest it
+ * whole. A job on a partly used sheet from the library starts with the group of most copies, which gets that sheet as
+ * its first (sheet 1 of the job). */
 export function nestGroups(job: Job, parts: JobPart[]): Group[] {
   if (job.byMaterial === false) return [];
   const groups = partGroups(parts.filter((p) => p.part.copies > 0));
-  return groups.length > 1 ? groups : [];
+  if (groups.length < 2) return [];
+  if (job.stock) {
+    const most = groups.reduce((m, g, k) => (g.copies > groups[m].copies ? k : m), 0);
+    groups.unshift(...groups.splice(most, 1));
+  }
+  return groups;
 }
 
 /** A group's export: its parts on the job's sheet; only the first starts on the partly used sheet. */
