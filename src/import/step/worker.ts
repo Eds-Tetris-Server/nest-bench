@@ -51,7 +51,7 @@ async function read(bytes: Uint8Array): Promise<Plate[]> {
       if ("error" in part) { plates.push({ name, body: s, error: part.error }); return; }
       const f = part.flat;
       plates.push({
-        name, body: s, part: exportPart(part, name), exact: part.exact,
+        name, body: s, part: exportPart(part, name), exact: part.exact, facts: part.facts,
         flat: { x: f.x, y: f.y, up: f.up, min: f.min },
       });
     } catch (e) {

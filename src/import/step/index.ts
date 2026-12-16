@@ -1,6 +1,7 @@
 // STEP files, through the STEP worker (worker.ts): read into plates, and a nested job written as a STEP assembly.
 // The worker and its OpenCascade module (about 19 MB, 4.7 MB as served) load only when a STEP is first read or written.
 import type { Part } from "nest-pack";
+import type { PlateFacts } from "./rules.ts";
 
 /** A body of a STEP file: a part as Sheet layout would export it, or why it isn't one. */
 export interface Plate {
@@ -13,6 +14,8 @@ export interface Plate {
   exact?: boolean;
   /** From the file to the part's frame: p' = (x·p, y·p, up·p) − min, mm. */
   flat?: { x: number[]; y: number[]; up: number[]; min: number[] };
+  /** What the reader found, for the review (plates read before this was kept have none). */
+  facts?: PlateFacts;
   error?: string;
 }
 

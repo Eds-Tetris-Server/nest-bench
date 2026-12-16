@@ -86,6 +86,7 @@ header .inside { padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem
 .layers legend { padding: 0 0 .3rem; font-weight: 600; }
 .layers label { display: flex; align-items: center; gap: .5rem; border-top: 1px solid var(--line); padding: .3rem 0; cursor: pointer; }
 .layers label:hover { background: var(--back); }
+.layers label:has(small + small) { align-items: flex-start; }
 .layers input { flex: none; }
 .layers small { display: block; color: var(--soft); }
 .layers .preview { flex: none; width: 3.25rem; text-align: center; }

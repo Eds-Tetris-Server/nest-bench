@@ -33,6 +33,37 @@ export interface StepPart {
   holes: Entry[][];                       // clockwise
   exact: boolean;                         // false: the part's rectangle stands for its outline
   flat: Flat;                             // for applying a layout back to the solid (STEP out)
+  facts: PlateFacts;                      // for the review: what was found (nothing here changes the part)
+}
+
+/** What the reader found in a solid, for the review. Depths in micrometres. */
+export interface PlateFacts {
+  /** Flat faces between the bottom and the top: pocket floors (or steps), by the side they are seen from and depth. */
+  pockets: { side: "top" | "bottom"; depth: number; floors: number }[];
+  /** Flat faces neither level nor upright: chamfers, countersinks, slopes. */
+  slanted: number;
+  /** Where the outline came from: the bottom or top face, a cut at half the thickness, or the box (no outline). */
+  outline: "face" | "cut" | "box";
+}
+
+/** The pocket floors and slanted faces of a solid laid flat. */
+function factsOf(topo: Topology, flat: Flat, outline: PlateFacts["outline"]): PlateFacts {
+  const by = new Map<string, PlateFacts["pockets"][number]>();
+  let slanted = 0;
+  for (const f of topo.faces) {
+    if (f.kind !== "plane" || !f.n) continue;
+    const nz = dirFlat(flat, f.n)[2];
+    if (Math.abs(nz) <= 1e-6) continue;
+    if (Math.abs(nz) < 1 - 1e-9) { slanted++; continue; }
+    const z = toFlat(flat, f.o!)[2];
+    if (Math.abs(z) <= NEST_SAME_THICKNESS || Math.abs(z - flat.t) <= NEST_SAME_THICKNESS) continue;
+    // a floor facing up is seen from the top: its depth from the top; facing down, from the bottom
+    const side = nz > 0 ? "top" : "bottom", depth = Math.round(side === "top" ? flat.t - z : z);
+    const k = `${side}|${Math.round(depth / 10)}`;
+    const p = by.get(k);
+    if (p) p.floors++; else by.set(k, { side, depth, floors: 1 });
+  }
+  return { pockets: [...by.values()].sort((a, b) => (a.side === b.side ? a.depth - b.depth : a.side === "top" ? -1 : 1)), slanted, outline };
 }
 
 const NEST_SAME_THICKNESS = 10;   // micrometres
@@ -320,7 +351,7 @@ function holeThrough(call: Call, s: number, flat: Flat, loop: Loop): boolean {
   return false;
 }
 
-interface Shape { outer: Entry[]; holes: Entry[][]; exact: boolean }
+interface Shape { outer: Entry[]; holes: Entry[][]; exact: boolean; cut?: boolean }
 
 /** nestCutShape: the part's outline where a copy is cut at half its thickness, with the holes that go all the way through. */
 function cutShape(call: Call, s: number, flat: Flat): Shape | undefined {
@@ -334,7 +365,7 @@ function cutShape(call: Call, s: number, flat: Flat): Shape | undefined {
     if (!levelValid(loops) || !facesReach(call, made, faces, flat)) return undefined;
     const holes: Entry[][] = [];
     for (let i = 1; i < loops.length; i++) if (holeThrough(call, s, flat, loops[i])) holes.push(entries(loops[i], false));
-    return { outer: entries(loops[0], true), holes, exact: true };
+    return { outer: entries(loops[0], true), holes, exact: true, cut: true };
   } catch (e) {
     if (typeof process !== "undefined" && process.env?.STEP_DEBUG) console.error("cut failed:", e);
     return undefined;
@@ -421,7 +452,8 @@ export function stepPart(call: Call, s: number): StepPart | { error: string } {
   const flat = flatOf(call, s, up);
   const { check } = measure(call, s, topo, flat);
   const shape = shapeOf(call, s, topo, flat);
-  return { w: flat.w, h: flat.h, t: flat.t, up: upAny(call, s, topo, flat) ? "any" : "fixed", check, outline: shape.outer, holes: shape.holes, exact: shape.exact, flat };
+  return { w: flat.w, h: flat.h, t: flat.t, up: upAny(call, s, topo, flat) ? "any" : "fixed", check, outline: shape.outer, holes: shape.holes, exact: shape.exact, flat,
+    facts: factsOf(topo, flat, !shape.exact ? "box" : shape.cut ? "cut" : "face") };
 }
 
 /** For checking against Sheet layout: each level's loops (start point, bounds, area), as nestShape sees them. */

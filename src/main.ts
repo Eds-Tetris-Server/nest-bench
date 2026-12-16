@@ -9,6 +9,7 @@ import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrin
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
+import { describePlate } from "./import/step/describe.ts";
 import { type Plate, type StepWrite, isStep, placeMatrix, readStep, stepLoaded, writeStep } from "./import/step/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
@@ -288,7 +289,15 @@ function sourceCard(s: Source): HTMLElement {
       thumbnails.set(l.name, thumb);
       row.append(thumb);
     }
-    const detail = step ? (l.pieces > 1 ? `${l.pieces} bodies` : "") : mesh ? plural(l.pieces, "triangle") :
+    if (step) {
+      // what the reader found in the body (the first of that name; a name may be several bodies)
+      const plate = drawing!.plates!.find((p) => p.name === l.name)!;
+      const facts = describePlate(plate).map((t) => el("small", { textContent: t }));
+      row.append(el("span", {}, l.name, l.pieces > 1 ? el("small", { textContent: `${l.pieces} bodies of this name; the first:` }) : "", ...facts));
+      layers.append(row);
+      continue;
+    }
+    const detail = mesh ? plural(l.pieces, "triangle") :
       `${plural(l.pieces, "piece")}${l.off ? ", off in the file" : ""}${ROLE[layerRole(l.name) ?? ""] ?? ""}`;
     row.append(el("span", {}, l.name, el("small", { textContent: detail })));
     layers.append(row);
@@ -330,9 +339,7 @@ function sourceCard(s: Source): HTMLElement {
     grouping);
 
   if (step) {
-    card.append(layers, grouping,
-      el("p", { className: "small", textContent: "Each solid is read as Onshape's Sheet layout reads it: its largest flat face down, its outline and the holes that go through, " +
-        "as drawn. Sizes in mm." }), out, preview);
+    card.append(layers, grouping, out, preview);
   } else if (mesh) {
     card.append(units, layers, grouping,
       el("p", { className: "small", textContent: (drawing!.bodies!.some((b) => b.placed) ? "Each body stays as it lies on the build plate" : "Each body lies on its largest flat face") +
