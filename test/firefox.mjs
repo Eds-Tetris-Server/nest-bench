@@ -1,4 +1,5 @@
-// The page in headless Firefox (firefox), over WebDriver BiDi: a 3MF in, New, the saved jobs, a backup out and back in.
+// The page in headless Firefox (firefox), over WebDriver BiDi: a 3MF in, New, the saved jobs, a backup out and back in,
+// then a STEP read (OpenCascade in its worker).
 // `npm run test:firefox`; give a URL to try another copy of the page (the live site, say). Firefox differs from Chromium
 // where it asks the user (storage kept for good) and in its downloads.
 import { spawn, execFileSync } from "node:child_process";
@@ -6,11 +7,12 @@ import { createServer } from "node:http";
 import { mkdirSync, rmSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, extname, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { writeStepFixture } from "./step-fixture.ts";
 const root = resolve(import.meta.dirname, "..");
 let url = process.argv[2], server;
 if (!url) {
   execFileSync("node", ["build.mjs"], { cwd: root, stdio: "ignore" });
-  const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".md": "text/plain" };
+  const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".svg": "image/svg+xml", ".md": "text/plain" };
   server = createServer((req, res) => {
     const path = join(root, "dist", decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html"));
     try { res.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream" }); res.end(readFileSync(path)); }
@@ -57,6 +59,12 @@ try {
   await send("input.setFiles", { context: ctx, element: { sharedId: r.result.result.sharedId }, files: [join(downloads, zip)] });
   await sleep(3000);
   assert.match(await ev(`document.getElementById("jobsnote").textContent`), /^1 job and 0 library sheets opened from the backup\.$/);
+  await ev(`document.getElementById("jobs").close(); document.getElementById("newjob").click()`); await sleep(1500);
+  const step = join(profile, "plates.step");
+  await writeStepFixture(step);
+  await upload([step]);
+  for (let i = 0; i < 100 && !/parts?, /.test(await ev(`document.getElementById("partsum").textContent`)); i++) await sleep(200);
+  assert.equal(await ev(`document.getElementById("partsum").textContent`), "2 parts, 3 copies to nest.", "the STEP's plates");
   const mine = errors.filter((e) => !/downloadable font/.test(e));
   assert.deepEqual(mine, [], "no errors in the console");
   console.log("firefox test: passed");

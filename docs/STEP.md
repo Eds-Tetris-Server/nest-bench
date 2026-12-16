@@ -1,51 +1,56 @@
-# STEP in and out: the plan
+# STEP in and out
 
-Not built yet. STEP needs a B-rep kernel: OpenCascade (LGPL-2.1) compiled to WebAssembly, as a file of its own,
-loaded only when a STEP is opened or written, replaceable as the LGPL asks. Ready-made builds such as occt-import-js
-only give meshes, so this is a small build of our own: a C++ layer that hands back only what is listed below.
+STEP needs a B-rep kernel: OpenCascade 7.9.3 (LGPL-2.1 with its exception), built to WebAssembly with a small C++
+bridge of our own (`occt/`), served as `occt/nest-step.wasm` and loaded only when a STEP is first read or written, in a
+worker of its own (`src/import/step/worker.ts`). About 19 MB, 4.7 MB as served compressed. Ready-made builds such as
+occt-import-js only give meshes.
 
-## In: plates from a STEP
+## In: plates as Sheet layout reads them
 
-The rules are Nest's (nest-pack `featurescript/nestCommon.fs` and `nestExternal.fs`), so a part comes out of
-nest-bench as it would out of Onshape. The code is new; only the logic is kept.
+`src/import/step/rules.ts` is Nest's Sheet layout path (nest-pack `featurescript/`, Nest V30: `nestFlat` as drawn,
+`nestShape`, `nestUpAny`, `nestMeasure`), ported line for line over the bridge's calls, which give what
+local-featurescript's OpenCascade bridge gives (edge points by arc length, tight boxes, areas, centroids, edge
+inertia, B-splines as `evApproximateBSplineCurve` makes them). So each solid comes out as Onshape's Sheet layout would
+export it:
 
-1. **Bodies.** Every solid in the file is a part. Same thickness: within 10 µm (`NEST_SAME_THICKNESS`).
-2. **Which side is down** (`nestUp`): the largest planar face goes down, so pockets face up; between faces of equal area
-   (within 1e-6) the one whose normal points further down (then -Y, then -X) wins. A top face picked in the review
-   overrides it. No planar face: not a plate, said in the review.
-3. **Thickness** (`nestThickness`): the tight box along that normal.
-4. **Its turn in the plane** (`nestFlat`): the candidate angles are those of the straight edges of the faces lying
-   straight up or down, modulo 90° (none: every 5°). For each, the tight box; the part is turned to its box's long side
-   along x (square: all four quarter turns), and the candidate that comes first by (box area, −width, centroid x,
-   centroid y, with tolerances 1e-6·area, 1e-5·w, 1e-3·w) wins. So the result depends on the shape, not on how it
-   lies in the file. With a grain edge: that edge along x, half turns only.
-5. **Outline and holes** (`nestShape`): the loops of the faces lying flat at the bottom (z ≈ 0) and at the top
-   (z ≈ t), each chained into loops, largest first, valid when the first holds all the others. The larger of the two
-   outer loops is the outline, when it holds the other's box; otherwise (or with no valid level) the part's
-   rectangle. A hole counts only when the other side has a hole there too (same box within `NEST_NEAR`, or one inside
-   the other); the smaller of the two is the hole. Pockets are not holes.
-6. **Edges exactly**: lines; circles and arcs as bulges; B-splines as they are (knots on 0 to 1, weights kept,
-   periodic flag); everything in the flat frame, seen from above.
-7. **May turn over** (`nestUpAny`): only when no top face was picked and every planar face lies at the bottom or the
-   top or stands upright, and every curved face stands upright (its normal horizontal at 3 × 3 points).
-8. **check**: `w,h,area` in micrometres and hundredths of mm², as Nest writes it.
+1. **Which side is down**: the largest planar face (ties: the normal pointing further down, then −Y, then −X).
+2. **The frame, as drawn**: x is the reference direction square to up, the origin the tight box's low corner; w and h
+   rounded up to the micrometre, t to the nearest.
+3. **Outline and holes**: the loops of the faces lying at the bottom and at the top; the larger outer loop is the
+   outline, the holes those that go through (a hole on the other side there too, the smaller of the two; or nothing
+   of the part straight above it). A side sticking out between the two levels: the section at half the thickness.
+   No valid level: the part's rectangle.
+4. **May turn over** when every face lies flat at the bottom or the top, or stands upright.
+5. **check**: Sheet layout's ten numbers (box, footprint area, its edges' count, length, middle and spread).
 
-Kept from the file per part: the transform from the file to the flat frame (step 4), so the layout can be applied
-back to the 3D solids.
+Every solid of the file is a part; shells are listed as left out. Identical plates lying the same way are copies of
+one part; a copy turned in the file is listed apart (as drawn, its w and h differ).
 
-## Out: one STEP assembly of the nested job
+### Checked against Sheet layout
 
-The parts placed as the layout says, each sheet an assembly (a sheet body plus the placed parts, as instances of
-one product per part), all sheets in one file. The placement per copy is: the part's flat transform, then
-FORMAT.md's flip (a half turn about the upright line through its middle: x → w − x, z → t − z), turn and move,
-then the sheet's own place. Parts from DXF or SVG are extruded to the job's thickness first.
+Every STEP file in nest-pack's private data (183 files, 194 solids: robot plates from several teams, rounded and
+stepped plates, pockets, splines, assemblies) was run through Sheet layout (master's featurescript on
+local-featurescript's `fsrun`) and through nest-bench, and the exports compared: w, h, t to 2 µm, `up`, the check
+within `nestCheckSame`'s tolerances, and each loop's entries (kinds, points to 5 µm, bulges, splines), or the loop as
+drawn to 5 µm where the entries are cut up differently.
+
+- 192 solids are the same.
+- One differs: a pocket at the top over two equal through holes at the bottom. Sheet layout keeps only one of the two
+  holes (`nestShape` takes the first hole of the other side that overlaps), and which one comes down to a tie in the
+  last bit of their areas: Sheet layout keeps one, nest-bench the other. Both lose a hole; that is Nest's own rule.
+- One file can't be run in local-featurescript (it stops in `evPlane`), so it has no reference.
+
+## Out: one STEP of the nested job
+
+Download → STEP (shown when a part comes from a STEP): an assembly named for the job, one assembly per sheet (its
+stock under z = 0, then its parts), each part a product placed once per copy: the STEP's own solid moved into its
+frame, or a part drawn in 2D (DXF, SVG) stood up to the plates' thickness. The placement is FORMAT.md's: flip (a half
+turn about the upright line through the part's middle: x → w − x, z → t − z), turn, move; sheets side by side along x.
 
 ## The build
 
-- OpenCascade's version and options as local-featurescript's `tools/build_occt.sh` (the modules for STEP read and
-  write, B-rep, geometry; no visualisation), with Emscripten.
-- A C++ bridge: `readStep(bytes) → bodies` with planar faces (normal, origin, area), their edges (line, circle with
-  its centre and axis, B-spline with its poles, weights and knots), tight boxes along a direction, centroids, and the
-  tangent planes of curved faces at given parameters; `writeStep(assembly) → bytes`.
-- Built on the workstation (heavy job), the .wasm committed or published as a release file, with its source and
-  build script in this repo (LGPL: anyone can rebuild and replace it).
+- `occt/build-occt-wasm.sh`: OpenCascade's static libraries for WebAssembly (about 8 minutes on 16 cores).
+- `occt/build-bridge.sh`: the bridge (`occt/bridge/nest_step.cpp`) linked with them into `nest-step.mjs` and
+  `nest-step.wasm`; copy both into `public/occt/`. Plain C exports and JSON, no `eval`, so the page's CSP holds.
+- `npm test` (`test/step.test.ts`) and `npm run test:step` (in Chromium) draw plates, write them as STEP and read them
+  back; `npm run test:firefox` reads one in Firefox.

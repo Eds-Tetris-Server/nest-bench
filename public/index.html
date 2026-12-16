@@ -32,9 +32,9 @@
     <section id="parts" aria-labelledby="partshead">
       <h2 id="partshead">Parts</h2>
       <div id="drop" class="drop">
-        <p>Drop DXF, SVG, STL, OBJ, 3MF or job JSON here.</p>
+        <p>Drop DXF, SVG, STL, OBJ, 3MF, STEP or job JSON here.</p>
         <button type="button" class="button" id="openfiles">Open files…</button>
-        <input type="file" id="files" multiple accept=".dxf,.svg,.stl,.obj,.3mf,.json,.zip,image/svg+xml,application/json,application/zip" hidden>
+        <input type="file" id="files" multiple accept=".dxf,.svg,.stl,.obj,.3mf,.step,.stp,.json,.zip,image/svg+xml,application/json,application/zip" hidden>
       </div>
       <p class="problem" id="importproblem" role="alert" hidden></p>
       <div id="sources"></div>
@@ -113,6 +113,7 @@
           <div class="row">
             <strong>Download</strong> <button type="button" class="button" id="nest3mf" hidden>3MF plates</button>
             <button type="button" class="button" id="nestdxf">DXF</button>
+            <button type="button" class="button" id="neststep" hidden>STEP</button>
             <button type="button" class="linkish" id="nestjson">Job JSON</button>
             <button type="button" class="linkish" id="nestlayout">Layout JSON</button>
             <span class="small" id="nestsaid" role="status"></span>

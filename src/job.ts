@@ -4,6 +4,7 @@
 import { uuid } from "./uuid.ts";
 import type { ExportData, Layout, Part, Zone } from "nest-pack";
 import { loopPieces } from "./draw.ts";
+import type { Plate } from "./import/step/index.ts";
 import type { Piece } from "./import/geom.ts";
 import { type Drawing, type ImportOptions, type ImportResult, type Kind, type Shape, defaultOptions, gather, importDrawing, kindOf, readDrawing } from "./import/index.ts";
 import { type Material, toPart } from "./import/parts.ts";
@@ -29,6 +30,8 @@ export interface Source {
   encoding?: "base64";
   /** The units were chosen in the review (so a file that doesn't say its units no longer needs a look). */
   unitsSet?: boolean;
+  /** A STEP: its bodies as the STEP worker read them (kept, so the job opens without reading the file again). */
+  plates?: Plate[];
 }
 
 export interface Job {
@@ -97,7 +100,7 @@ export function drawingOf(s: Source): { drawing?: Drawing; error?: string } {
   let c = drawings.get(s);
   if (!c || c.text !== s.text) {
     c = { text: s.text };
-    try { c.drawing = readDrawing(s.name, s.encoding === "base64" ? fromBase64(s.text) : s.text); } catch (e) { c.error = (e as Error).message; }
+    try { c.drawing = readDrawing(s.name, s.encoding === "base64" ? fromBase64(s.text) : s.text, s.plates); } catch (e) { c.error = (e as Error).message; }
     drawings.set(s, c);
   }
   return c;
@@ -117,12 +120,13 @@ export function importOf(s: Source): ImportResult | null {
   return r;
 }
 
-/** A file as a source: text, or bytes (kept as base64, so a job stays plain JSON). */
-export function sourceFrom(name: string, data: string | Uint8Array): Source {
+/** A file as a source: text, or bytes (kept as base64, so a job stays plain JSON); a STEP with its plates. */
+export function sourceFrom(name: string, data: string | Uint8Array, plates?: Plate[]): Source {
   const text = typeof data === "string" ? data : "";
   const kind = kindOf(name, text) ?? (text.trimStart().startsWith("{") ? "json" : null);
-  if (!kind) throw new Error(`"${name}" isn't a DXF, SVG, STL, OBJ, 3MF or nest-layout export.`);
+  if (!kind) throw new Error(`"${name}" isn't a DXF, SVG, STL, OBJ, 3MF, STEP or nest-layout export.`);
   const s: Source = { id: uuid().slice(0, 8), name, kind, text, merge: true, open: kind !== "json" };
+  if (plates) s.plates = plates;
   if (typeof data !== "string") { s.text = toBase64(data); s.encoding = "base64"; }
   return s;
 }
@@ -173,7 +177,7 @@ export function jobParts(job: Job): JobPart[] {
       if (shape.material) { part.material = shape.material.name; if (shape.material.colour) part.colour = shape.material.colour; }
       out.push({
         key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes, height: shape.height,
-        members: print ? all : undefined, topAssigned, material: shape.material, part,
+        members: print || s.kind === "step" ? all : undefined, topAssigned, material: shape.material, part,
       });
     });
   }

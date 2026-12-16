@@ -4,3 +4,4 @@ dist/
 .browser-test/
 .claude/
 .browser-test-ff/
+.browser-test-step/

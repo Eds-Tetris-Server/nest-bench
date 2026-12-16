@@ -1,0 +1,107 @@
+// A STEP through the page in headless Chromium (chromium-browser): read (the OpenCascade worker), its plates as parts
+// with their copies, nested, and the nest written back as a STEP that reads again. `npm run test:step`.
+import { spawn, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { readFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
+import { join, extname, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { writeStepFixture } from "./step-fixture.ts";
+
+const root = resolve(import.meta.dirname, "..");
+execFileSync("node", ["build.mjs"], { cwd: root, stdio: "ignore" });
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".svg": "image/svg+xml", ".md": "text/plain" };
+const requested = [];
+const server = createServer((req, res) => {
+  const path = join(root, "dist", decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html"));
+  requested.push(req.url);
+  try { res.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream" }); res.end(readFileSync(path)); }
+  catch { res.writeHead(404); res.end(); }
+}).listen(0);
+const url = `http://127.0.0.1:${server.address().port}/`;
+const profile = join(root, ".browser-test-step");
+rmSync(profile, { recursive: true, force: true });
+mkdirSync(profile);
+const fixture = join(profile, "plates.step");
+await writeStepFixture(fixture);
+const port = 9300 + Math.floor(Math.random() * 600);
+const chrome = spawn("chromium-browser", ["--headless=new", "--no-proxy-server", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}/chrome`, "--window-size=1200,2400", "about:blank"], { stdio: "ignore" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let ws;
+for (let i = 0; i < 100 && !ws; i++) {
+  try {
+    const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page");
+    if (page) ws = new WebSocket(page.webSocketDebuggerUrl);
+  } catch { /* not up yet */ }
+  await sleep(100);
+}
+if (!ws) { chrome.kill(); server.close(); throw new Error("Chromium (chromium-browser) did not start."); }
+if (ws.readyState !== WebSocket.OPEN) await new Promise((r) => ws.addEventListener("open", r));
+let id = 0;
+const pending = new Map(), errors = [];
+ws.addEventListener("message", (m) => {
+  const d = JSON.parse(m.data);
+  if (d.id && pending.has(d.id)) { pending.get(d.id)(d.result); pending.delete(d.id); }
+  else if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description);
+  else if (d.method === "Log.entryAdded" && d.params.entry.level === "error") errors.push(d.params.entry.text);
+});
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (expr) => (await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result?.value;
+const text = (id) => ev(`document.getElementById(${JSON.stringify(id)}).textContent`);
+const until = async (what, ok, seconds = 30) => {
+  for (let i = 0; i < seconds * 10; i++) { const v = await what(); if (ok(v)) return v; await sleep(100); }
+  return what();
+};
+
+try {
+  await send("Runtime.enable"); await send("Page.enable"); await send("DOM.enable"); await send("Log.enable");
+  await send("Page.navigate", { url });
+  await sleep(1000);
+  const doc = await send("DOM.getDocument");
+  const q = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#files" });
+  await send("DOM.setFileInputFiles", { nodeId: q.nodeId, files: [fixture] });
+  const sum = await until(() => text("partsum"), (s) => /parts?, /.test(s));
+  assert.equal(sum, "2 parts, 3 copies to nest.", sum);
+  const sizes = await ev(`[...document.querySelectorAll("#partrows .num")].map((t) => t.textContent).join(" | ")`);
+  assert.match(sizes, /120 × 80/, sizes);
+  assert.match(sizes, /100 × 20/, sizes);
+  assert.ok(requested.some((r) => /^\/occt\/nest-step\.wasm\?v=[0-9a-f]{12}$/.test(r)), `the module's version: ${requested.join(" ")}`);
+  await ev('document.querySelector("#nestgo").click()');
+  await sleep(4000);
+  await ev('document.querySelector("#neststop").click()');
+  await sleep(500);
+  assert.match(await text("nesthead"), /^All 3 copies on 1 sheet/);
+  assert.equal(await ev('document.getElementById("neststep").hidden'), false);
+  const downloads = join(profile, "downloads");
+  mkdirSync(downloads);
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+  await ev('document.querySelector("#neststep").click()');
+  const said = await until(() => text("nestsaid"), (s) => /^STEP saved|couldn't/.test(s));
+  assert.match(said, /^STEP saved: 1 sheet/, said);
+  await sleep(500);
+  const [file] = readdirSync(downloads);
+  assert.match(file, /nested\.step$/);
+  // read back: the sheet's stock and the three plates, lying on it
+  // @ts-ignore
+  const m = await (await import("../public/occt/nest-step.mjs")).default();
+  const bytes = readFileSync(join(downloads, file));
+  const p = m._malloc(bytes.length); m.HEAPU8.set(bytes, p);
+  const back = JSON.parse(m.UTF8ToString(m._nb_load(p, bytes.length)));
+  assert.deepEqual(back.bodies.map((b) => b.name).sort(), ["Sheet 1 stock", "bracket", "bracket", "strip"]);
+  for (let s = 0; s < back.bodies.length; s++) {
+    const t = JSON.stringify({ op: "box", s, o: [0, 0, 0], x: [1, 0, 0], z: [0, 0, 1] }), n = m.lengthBytesUTF8(t) + 1, q2 = m._malloc(n);
+    m.stringToUTF8(t, q2, n);
+    const box = JSON.parse(m.UTF8ToString(m._nb_call(q2)));
+    if (back.bodies[s].name.endsWith("stock")) { assert.ok(Math.abs(box.max[2]) < 1e-6 && Math.abs(box.min[2] + 6) < 1e-6, JSON.stringify(box)); continue; }
+    assert.ok(Math.abs(box.min[2]) < 1e-6 && Math.abs(box.max[2] - 6) < 1e-6, `${back.bodies[s].name} lies on the sheet: ${JSON.stringify(box)}`);
+    assert.ok(box.min[0] >= -1e-6 && box.min[1] >= -1e-6 && box.max[0] <= 1000 + 1e-6 && box.max[1] <= 600 + 1e-6, `${back.bodies[s].name} is on the sheet: ${JSON.stringify(box)}`);
+  }
+  assert.deepEqual(errors, []);
+  console.log("STEP browser test: passed");
+} finally {
+  ws?.close();
+  chrome.kill();
+  server.closeAllConnections();
+  server.close();
+  await sleep(300);
+  rmSync(profile, { recursive: true, force: true });
+}

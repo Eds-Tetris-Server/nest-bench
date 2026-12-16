@@ -44,6 +44,10 @@ export interface Shape {
   up?: "any" | "fixed";
   /** The importer has selected the face shown on top. Independent of in-plane angles. */
   topAssigned?: boolean;
+  /** Its check as Sheet layout writes it (a STEP's plate), kept instead of nest-bench's own. */
+  check?: string;
+  /** A STEP's plate: its body in the file, and its move from the file to the part's frame (3 x 4, rows x, y, z; mm). */
+  step?: { body: number; flat: number[] };
 }
 
 /** The loop as points, for telling what lies inside what and for the moments: a quarter of pieceSamples' density
@@ -244,6 +248,14 @@ export function shapes(contours: { pieces: Piece[]; layers: string[]; blocks?: s
   return { shapes: out, tiny, crossing };
 }
 
+/** A part made elsewhere (a STEP's plate, by Nest's rules): its loops as they are, in its own frame, w by h. */
+export function plateShape(outline: Piece[], holes: Piece[][], w: number, h: number, name: string): Shape {
+  const area = Math.abs(loopArea(outline)) - holes.reduce((s, l) => s + Math.abs(loopArea(l)), 0);
+  const perimeter = [outline, ...holes].reduce((s, loop) => s + loop.reduce((t, p) => t + pieceLength(p), 0), 0);
+  const { centre, ixy } = moments([polygon(outline), ...holes.map(polygon)]);
+  return { name, outline, holes, w, h, area, perimeter, at: { x: 0, y: 0 }, centre, ixy, layers: [name] };
+}
+
 /** Whether two shapes are the same part as drawn (not turned): same size, area, length of edge, holes and middle. */
 export function sameShape(a: Shape, b: Shape): boolean {
   const near = (x: number, y: number, abs: number, rel = 0) => Math.abs(x - y) <= abs + rel * Math.max(Math.abs(x), Math.abs(y));
@@ -290,7 +302,7 @@ export function toPart(s: Shape, o: PartOptions): Part {
   const holes = s.holes.map(toLoop);
   const part: Part = {
     id: o.id, copies: o.copies, w: r6(s.w), h: r6(s.h), up: s.up ?? o.up,
-    check: checkText(s, [outline, ...holes]), outline,
+    check: s.check ?? checkText(s, [outline, ...holes]), outline,
   };
   if (holes.length) part.holes = holes;
   if (o.angles) part.angles = o.angles;

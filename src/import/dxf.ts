@@ -15,6 +15,8 @@ export interface Drawing {
   drawn: Drawn[];
   /** A mesh's bodies (STL, OBJ, 3MF): then `layers` are the bodies, and `drawn` is empty. */
   bodies?: import("./mesh.ts").MeshBody[];
+  /** A STEP's bodies, read by the STEP worker into parts: then `layers` are the bodies' names, and `drawn` is empty. */
+  plates?: import("./step/index.ts").Plate[];
   layers: LayerInfo[];
   units: Units;
   /** What was left out, by kind, e.g. { TEXT: 3 }. */

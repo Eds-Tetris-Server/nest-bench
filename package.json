@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test 'test/**/*.test.ts'",
     "test:browser": "node test/browser.mjs",
-    "test:firefox": "node test/firefox.mjs"
+    "test:firefox": "node test/firefox.mjs",
+    "test:step": "node test/step-browser.mjs"
   },
   "dependencies": {
     "@noble/hashes": "2.0.1",

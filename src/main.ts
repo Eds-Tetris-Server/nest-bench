@@ -9,6 +9,7 @@ import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrin
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
+import { type Plate, type StepWrite, isStep, readStep, writeStep } from "./import/step/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
 const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", sheet: ", the sheet's edge" };
@@ -110,11 +111,19 @@ async function addFiles(given: FileList | File[]) {
   try { files = await unzipped(given); } catch { files = []; problems.push("A zip couldn't be read."); }
   for (const f of files) {
     try {
-      const binary = /\.(stl|3mf)$/i.test(f.name);
+      const binary = /\.(stl|3mf|step|stp)$/i.test(f.name);
       const text = binary ? "" : await f.text();
       if (f.name.toLowerCase().endsWith(".json") && text.includes('"nest-bench backup')) { await restore(new TextEncoder().encode(text)); continue; }
       if (/\.zip$/i.test(f.name)) { await restore(new Uint8Array(await f.arrayBuffer())); continue; }
-      const s = sourceFrom(f.name, binary ? new Uint8Array(await f.arrayBuffer()) : text);
+      const bytes = binary ? new Uint8Array(await f.arrayBuffer()) : undefined;
+      let plates: Plate[] | undefined;
+      if (bytes && isStep(f.name)) {
+        $("importproblem").textContent = `Reading ${f.name}…`;
+        $("importproblem").hidden = false;
+        try { plates = await readStep(bytes); } catch (e) { throw new Error(`${f.name}: ${(e as Error).message}`); } finally { $("importproblem").hidden = true; }
+        if (!plates.length) throw new Error(`${f.name}: no bodies in it.`);
+      }
+      const s = sourceFrom(f.name, bytes ?? text, plates);
       if (s.kind === "json") {
         const parsed = parseExport(text);
         if (parsed.error) throw new Error(`${f.name}: ${parsed.error}`);
@@ -228,8 +237,8 @@ function sourceCard(s: Source): HTMLElement {
     el("span", { className: "small", textContent: !drawing ? "" : drawing.units.mmPerUnit === null ? `The file doesn't say (${drawing.units.from})` : `From the file: ${+drawing.units.mmPerUnit.toPrecision(6)} mm (${drawing.units.from}).` }));
 
   // layers
-  const mesh = !!drawing?.bodies;
-  const layers = el("fieldset", { className: "layers" }, el("legend", { textContent: mesh ? "Select parts" : "Select layers" }));
+  const mesh = !!drawing?.bodies, step = !!drawing?.plates;
+  const layers = el("fieldset", { className: "layers" }, el("legend", { textContent: mesh || step ? "Select parts" : "Select layers" }));
   const thumbnails = new Map<string, HTMLElement>();
   for (const l of drawing?.layers || []) {
     const box = el("input", { type: "checkbox", checked: (o.layers ?? []).includes(l.name) });
@@ -245,7 +254,7 @@ function sourceCard(s: Source): HTMLElement {
       thumbnails.set(l.name, thumb);
       row.append(thumb);
     }
-    const detail = mesh ? plural(l.pieces, "triangle") :
+    const detail = step ? (l.pieces > 1 ? `${l.pieces} bodies` : "") : mesh ? plural(l.pieces, "triangle") :
       `${plural(l.pieces, "piece")}${l.off ? ", off in the file" : ""}${ROLE[layerRole(l.name) ?? ""] ?? ""}`;
     row.append(el("span", {}, l.name, el("small", { textContent: detail })));
     layers.append(row);
@@ -286,7 +295,11 @@ function sourceCard(s: Source): HTMLElement {
     el("label", { className: "check" }, close, " Close open contours with a straight line"),
     grouping);
 
-  if (mesh) {
+  if (step) {
+    card.append(layers, grouping,
+      el("p", { className: "small", textContent: "Each solid is read as Onshape's Sheet layout reads it: its largest flat face down, its outline and the holes that go through, " +
+        "as drawn. Sizes in mm." }), out, preview);
+  } else if (mesh) {
     card.append(units, layers, grouping,
       el("p", { className: "small", textContent: (drawing!.bodies!.some((b) => b.placed) ? "Each body stays as it lies on the build plate" : "Each body lies on its largest flat face") +
         "; it is nested by its outline seen from above, and never turned over." }), out);
@@ -330,7 +343,7 @@ function updateSources() {
     if (left.length) warn.push(`Left out: ${left.join(", ")}.`);
     warn.push(...drawing.problems);
     c.summary.textContent = `${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}` + (r.open.length || r.crossing || unsure ? " · needs a look" : "");
-    c.out.replaceChildren(el("p", {}, `${plural(r.shapes.length, drawing.bodies ? "selected body" : "closed shape", drawing.bodies ? "selected bodies" : "closed shapes")} → ${plural(mine.length, "part")}, ` +
+    c.out.replaceChildren(el("p", {}, `${plural(r.shapes.length, drawing.bodies || drawing.plates ? "selected body" : "closed shape", drawing.bodies || drawing.plates ? "selected bodies" : "closed shapes")} → ${plural(mine.length, "part")}, ` +
       `${plural(copies, "copy", "copies")}.`), ...(warn.length ? [el("ul", { className: "warnings" }, ...warn.map((w) => el("li", { textContent: w })))] : []));
     if (!drawing.bodies) c.preview.innerHTML = previewSvg(r);
   }
@@ -685,6 +698,8 @@ function showBest() {
   list.hidden = !list.children.length;
   for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = !!check.problems.length;
   $("nest3mf").hidden = typeof printJob() === "string";
+  $("neststep").hidden = typeof stepJob() === "string";
+  $<HTMLButtonElement>("neststep").disabled = !!check.problems.length;
   $<HTMLButtonElement>("nest3mf").disabled = !!check.problems.length;
   const selected = cutSheet.value;
   cutSheet.replaceChildren(el("option", { value: "last", textContent: "Last sheet" }),
@@ -729,7 +744,7 @@ function startRun() {
   $("nestmissing").hidden = true;
   $("nestsaid").textContent = "";
   $("cutsaid").textContent = "";
-  for (const id of ["nestdxf", "nestlayout", "nest3mf"]) $<HTMLButtonElement>(id).disabled = true;
+  for (const id of ["nestdxf", "nestlayout", "nest3mf", "neststep"]) $<HTMLButtonElement>(id).disabled = true;
   showCard(true);
   const can = canWatch();
   $("nestliveview").innerHTML = "";
@@ -805,6 +820,66 @@ $("nestdxf").addEventListener("click", () => {
     download(`${fileBase()} ${plural(best.sheets, "sheet")}.dxf`, toDxf(data, best.layout), "application/dxf");
     $("nestsaid").textContent = "DXF saved, in mm: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), the sheets' edges on SHEET.";
   } catch (e) { $("nestsaid").textContent = (e as Error).message; }
+});
+/**
+ * The nested job as a STEP assembly, when a part comes from a STEP: each sheet its stock and its parts placed as the
+ * layout says (a STEP's plate as its own solid, a drawn part stood up to the plates' thickness), else why not.
+ */
+function stepJob(): StepWrite | string {
+  if (!data || !best) return "Nothing nested yet.";
+  const used = parts.filter((p) => !p.edit.removed && p.part.copies > 0);
+  if (!used.some((p) => p.members?.[0]?.step)) return "A STEP can be written when a part comes from a STEP file.";
+  const ts = used.map((p) => p.part.t).filter((t): t is number => t !== undefined);
+  const t = ts.length ? Math.max(...ts) : 0;
+  const flat = ts.every((x) => Math.abs(x - ts[0]) <= 0.01);
+  const files: Uint8Array[] = [], fileOf = new Map<Source, number>();
+  const products: StepWrite["products"] = [];
+  const productOf = new Map<string, number>();
+  const product = (key: string, make: () => StepWrite["products"][number]) => {
+    let i = productOf.get(key);
+    if (i === undefined) { i = products.length; products.push(make()); productOf.set(key, i); }
+    return i;
+  };
+  const byId = new Map(used.map((p) => [p.part.id, p]));
+  const w = data.settings.sheet.width, h = data.settings.sheet.height;
+  const sheets: StepWrite["sheets"] = Array.from({ length: best.sheets }, (_, i) => ({
+    name: `Sheet ${i + 1}${sheetNames[i] ? ` · ${sheetNames[i]}` : ""}`, w, h, t: flat ? t : 0,
+    at: [1, 0, 0, i * (w + 100), 0, 1, 0, 0, 0, 0, 1, 0], placed: [],
+  }));
+  for (const pl of best.layout.placements) {
+    const p = byId.get(pl.id);
+    if (!p) continue;
+    const pt = p.part.t ?? (flat ? t : undefined);
+    if (pt === undefined) return `"${p.part.id}" has no thickness to stand it up to (the STEP's plates differ).`;
+    const member = p.members?.[(pl.copy ?? 0) % p.members.length];
+    let i: number;
+    if (member?.step) {
+      const src = p.source;
+      if (!fileOf.has(src)) { fileOf.set(src, files.length); files.push(fromBase64(src.text)); }
+      const f = fileOf.get(src)!, st = member.step;
+      i = product(`${src.id}:${st.body}`, () => ({ name: p.part.id, file: f, body: st.body, flat: st.flat }));
+    } else {
+      i = product(`drawn:${p.part.id}`, () => ({ name: p.part.id, outline: p.part.outline, holes: p.part.holes ?? [], t: pt }));
+    }
+    // flip (a half turn about the upright line through its middle), turn, move: FORMAT.md, Placing a part
+    const a = ((pl.angle ?? 0) * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+    const f = pl.flip ? -1 : 1, fx = pl.flip ? p.part.w : 0, fz = pl.flip ? pt : 0;
+    const m = [c * f, -sn, 0, c * fx + pl.x, sn * f, c, 0, sn * fx + pl.y, 0, 0, f, fz];
+    sheets[pl.sheet ?? 0]?.placed.push({ product: i, name: `${p.part.id} ${(pl.copy ?? 0) + 1}`, m });
+  }
+  return { name: job.name || "nested", products, files, sheets };
+}
+$("neststep").addEventListener("click", async () => {
+  const sj = stepJob();
+  if (typeof sj === "string") { $("nestsaid").textContent = sj; return; }
+  const button = $<HTMLButtonElement>("neststep");
+  button.disabled = true;
+  $("nestsaid").textContent = "Writing the STEP…";
+  try {
+    const bytes = await writeStep(sj);
+    downloadBytes(`${fileBase()} nested.step`, bytes, "model/step");
+    $("nestsaid").textContent = `STEP saved: ${plural(sj.sheets.length, "sheet")}, each an assembly of its stock and its parts, in mm.`;
+  } catch (e) { $("nestsaid").textContent = `The STEP couldn't be written: ${(e as Error).message}`; } finally { button.disabled = false; }
 });
 /** The job's parts as one 3MF's bodies, when they all are (a 3MF's prints can go back into it), else why not. */
 function printJob(): { source: Source; parts: PrintPart[] } | string {

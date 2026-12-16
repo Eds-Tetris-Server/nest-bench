@@ -6,39 +6,52 @@ import { type Mat, scale, transformPiece } from "./geom.ts";
 import { type Shape, sameShape, shapes } from "./parts.ts";
 import { readSvg } from "./svg.ts";
 import { flatten, read3mf, readObj, readStl } from "./mesh.ts";
+import { plateShape } from "./parts.ts";
+import { loopPieces } from "../draw.ts";
+import type { Plate } from "./step/index.ts";
 
 export type { Drawing } from "./dxf.ts";
 export type { Shape } from "./parts.ts";
 export type { Contour } from "./chain.ts";
 
-export type Kind = "dxf" | "svg" | "stl" | "obj" | "3mf";
+export type Kind = "dxf" | "svg" | "stl" | "obj" | "3mf" | "step";
 
 /** Kinds read as bytes, not text. */
-export const BINARY: Kind[] = ["stl", "3mf"];
+export const BINARY: Kind[] = ["stl", "3mf", "step"];
 export const MESH: Kind[] = ["stl", "obj", "3mf"];
 
 export function kindOf(name: string, text: string): Kind | null {
   const ext = name.toLowerCase().split(".").pop();
   if (ext === "dxf" || ext === "svg" || ext === "stl" || ext === "obj" || ext === "3mf") return ext;
+  if (ext === "step" || ext === "stp") return "step";
   const head = text.slice(0, 2000).trimStart();
   if (/^0\s*\r?\n\s*SECTION/.test(head)) return "dxf";
   if (head.startsWith("<") && /<svg[\s>]/.test(head)) return "svg";
   return null;
 }
 
-/** A file read: text for DXF, SVG and OBJ, bytes for STL and 3MF. */
-export function readDrawing(name: string, data: string | Uint8Array): Drawing {
+/** A file read: text for DXF, SVG and OBJ, bytes for STL and 3MF; a STEP as the STEP worker read it (its plates). */
+export function readDrawing(name: string, data: string | Uint8Array, plates?: Plate[]): Drawing {
   const text = typeof data === "string" ? data : "";
   const kind = kindOf(name, text);
   const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
   const base = name.replace(/\.[^.]*$/, "");
+  if (kind === "step") {
+    if (!plates) throw new Error(`"${name}" hasn't been read yet.`);
+    const count = new Map<string, number>();
+    for (const p of plates) count.set(p.name, (count.get(p.name) ?? 0) + 1);
+    return {
+      drawn: [], plates, layers: [...count].map(([n, k]) => ({ name: n, pieces: k, off: false })),
+      units: { label: "mm", mmPerUnit: 1, from: "STEP" }, skipped: {}, problems: [],
+    };
+  }
   if (kind === "dxf") return readDxf(typeof data === "string" ? data : new TextDecoder().decode(data));
   if (kind === "svg") return readSvg(typeof data === "string" ? data : new TextDecoder().decode(data));
   if (kind === "stl" || kind === "obj" || kind === "3mf") {
     const m = kind === "stl" ? readStl(bytes, base) : kind === "obj" ? readObj(typeof data === "string" ? data : new TextDecoder().decode(data), base) : read3mf(bytes);
     return { drawn: [], bodies: m.bodies, layers: m.bodies.map((b) => ({ name: b.name, pieces: b.tri.length / 9, off: false })), units: m.units, skipped: {}, problems: m.problems };
   }
-  throw new Error(`"${name}" isn't a DXF, SVG, STL, OBJ or 3MF.`);
+  throw new Error(`"${name}" isn't a DXF, SVG, STL, OBJ, 3MF or STEP.`);
 }
 
 export interface ImportOptions {
@@ -91,6 +104,25 @@ const flattened = new WeakMap<object, Map<number, ReturnType<typeof flatten>>>()
 
 export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
   const layers = new Set(o.layers ?? d.layers.filter((l) => !l.off).map((l) => l.name));
+  if (d.plates) {
+    // as Sheet layout made them, side by side in the preview (by their place in the file, so choosing others keeps it)
+    const out: Shape[] = [], leftOut: string[] = [];
+    let x = 0;
+    for (const p of d.plates) {
+      const at = x;
+      if (p.part) x += p.part.w + 10;
+      if (!layers.has(p.name)) continue;
+      if (!p.part || !p.flat) { leftOut.push(`${p.name}: ${p.error ?? "not a part"}`); continue; }
+      const s = plateShape(loopPieces(p.part.outline), (p.part.holes ?? []).map(loopPieces), p.part.w, p.part.h, p.name);
+      const f = p.flat;
+      out.push({
+        ...s, at: { x: at, y: 0 }, t: p.part.t, up: p.part.up, check: p.part.check,
+        // p' = (x·p, y·p, up·p) − min
+        step: { body: p.body, flat: [...f.x, -f.min[0], ...f.y, -f.min[1], ...f.up, -f.min[2]] },
+      });
+    }
+    return { shapes: out, open: [], closedByLine: 0, tiny: 0, crossing: 0, duplicates: 0, branches: [], widestJoin: 0, leftOut };
+  }
   if (d.bodies) {
     const out: Shape[] = [], leftOut: string[] = [];
     for (const b of d.bodies) {

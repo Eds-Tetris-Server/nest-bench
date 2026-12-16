@@ -1,6 +1,6 @@
 # nest-bench
 
-Make nesting jobs in the browser: import parts from DXF, SVG and 3D-print meshes (STL, OBJ, 3MF), set up the sheets,
+Make nesting jobs in the browser: import parts from DXF, SVG, STEP and 3D-print meshes (STL, OBJ, 3MF), set up the sheets,
 nest them with [nest-pack](https://github.com/ItsJupiter21/nest-pack), and keep what you made.
 
 On the web: https://itsjupiter21.github.io/nest-bench/
@@ -13,7 +13,9 @@ Work in progress.
   into parts with holes, and the same part drawn several times is counted as copies.
 - `src/import/mesh.ts`: STL, OBJ and 3MF (with Bambu Studio / OrcaSlicer plates). Each body is laid flat by Nest's
   rules (largest flat face down, thickness, turned by its shape, outline from its bottom or top, holes only where they
-  go through, turned over only when it is the same either side up); outlines are polygons. `docs/STEP.md`: STEP next.
+  go through, turned over only when it is the same either side up); outlines are polygons.
+- `src/import/step/`: STEP. Each solid read as Onshape's Sheet layout reads it (Nest's rules over OpenCascade built to
+  WebAssembly, in a worker loaded only for a STEP), exact; a nest written back as a STEP assembly. `docs/STEP.md`.
 - nest-pack is a dependency, pinned to a tag, used only through its stable API (its `API.md`).
 
 - The page: `public/index.html` and `src/main.ts` (the review of each file, the part list, the sheet, the run, saved
@@ -26,7 +28,8 @@ Work in progress.
 npm install
 npm test           # the importers, the job, the used area, in Node
 npm run test:browser   # the page in headless Chromium: import, nest, save as cut, a job on the offcut
-npm run test:firefox   # the page in headless Firefox: a 3MF, New, saved jobs, a backup out and in
+npm run test:firefox   # the page in headless Firefox: a 3MF, New, saved jobs, a backup out and in, a STEP
+npm run test:step      # a STEP in headless Chromium: read, nested, written back as STEP
 npm run typecheck
 npm run serve      # http://localhost:8417/, rebuilt on every change
 npm run build      # dist/: what GitHub Pages serves (.github/workflows/pages.yml builds it on every push to main)
