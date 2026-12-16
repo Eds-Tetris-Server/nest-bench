@@ -27,6 +27,10 @@ export interface StepWrite {
 
 let worker: Worker | undefined;
 let next = 1;
+let loaded = false;
+
+/** The STEP reader has answered once (its module is downloaded and compiled). */
+export function stepLoaded(): boolean { return loaded; }
 const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
 function ask<T>(message: object, transfer: Transferable[] = []): Promise<T> {
@@ -37,6 +41,7 @@ function ask<T>(message: object, transfer: Transferable[] = []): Promise<T> {
       const w = waiting.get(e.data.id);
       if (!w) return;
       waiting.delete(e.data.id);
+      loaded = true;
       if (e.data.error) w.reject(new Error(e.data.error)); else w.resolve(e.data);
     };
     worker.onerror = (e) => {

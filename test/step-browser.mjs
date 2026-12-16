@@ -58,9 +58,15 @@ try {
   await sleep(1000);
   const doc = await send("DOM.getDocument");
   const q = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#files" });
+  // what the import says while it reads: seen through an observer (the fixture reads quickly)
+  await ev(`window.said = []; new MutationObserver(() => window.said.push(document.getElementById("importing").hidden ? "" : document.getElementById("importtext").textContent + " / " + document.getElementById("importnote").textContent)).observe(document.getElementById("importing"), { attributes: true, subtree: true, childList: true, characterData: true }); 1`);
   await send("DOM.setFileInputFiles", { nodeId: q.nodeId, files: [fixture] });
   const sum = await until(() => text("partsum"), (s) => /parts?, /.test(s));
-  assert.equal(sum, "2 parts, 3 copies to nest.", sum);
+  const said = await ev("window.said.join(' | ')");
+  assert.match(said, /Reading plates\.step…/, said);
+  assert.match(said, /Loading the STEP reader/, said);
+  assert.equal(await ev('document.getElementById("importing").hidden'), true);
+  assert.equal(sum, "2 parts, 3 copies to nest.", `${sum} / ${await text("importtext")} / ${await text("importproblem")} / ${errors.join(" ")}`);
   const sizes = await ev(`[...document.querySelectorAll("#partrows .num")].map((t) => t.textContent).join(" | ")`);
   assert.match(sizes, /120 × 80/, sizes);
   assert.match(sizes, /100 × 20/, sizes);
@@ -75,8 +81,8 @@ try {
   mkdirSync(downloads);
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   await ev('document.querySelector("#neststep").click()');
-  const said = await until(() => text("nestsaid"), (s) => /^STEP saved|couldn't/.test(s));
-  assert.match(said, /^STEP saved: 1 sheet/, said);
+  const saved = await until(() => text("nestsaid"), (s) => /^STEP saved|couldn't/.test(s));
+  assert.match(saved, /^STEP saved: 1 sheet/, saved);
   await sleep(500);
   const [file] = readdirSync(downloads);
   assert.match(file, /nested\.step$/);

@@ -136,6 +136,7 @@ header .inside { padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem
 .spinner { flex: none; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 6s; } }
+.importing { margin-top: 1rem; border-bottom: 1px solid var(--line); }
 .finished .spinner { animation: none; border-color: var(--good); }
 #nesthead { font-size: 1.1rem; font-weight: 700; }
 #neststate { white-space: normal; }

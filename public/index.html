@@ -36,6 +36,7 @@
         <button type="button" class="button" id="openfiles">Open files…</button>
         <input type="file" id="files" multiple accept=".dxf,.svg,.stl,.obj,.3mf,.step,.stp,.json,.zip,image/svg+xml,application/json,application/zip" hidden>
       </div>
+      <div class="card busy importing" id="importing" role="status" hidden><span class="spinner" aria-hidden="true"></span><div><p id="importtext"></p><p class="small" id="importnote"></p></div></div>
       <p class="problem" id="importproblem" role="alert" hidden></p>
       <div id="sources"></div>
       <table class="partlist" id="partlist" hidden>

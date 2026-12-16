@@ -9,7 +9,7 @@ import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrin
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
-import { type Plate, type StepWrite, isStep, placeMatrix, readStep, writeStep } from "./import/step/index.ts";
+import { type Plate, type StepWrite, isStep, placeMatrix, readStep, stepLoaded, writeStep } from "./import/step/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
 const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", sheet: ", the sheet's edge" };
@@ -103,13 +103,46 @@ async function unzipped(files: FileList | File[]): Promise<File[]> {
   return out;
 }
 
-async function addFiles(given: FileList | File[]) {
+// what an import is doing, while it does it: the file, how far through, for how long
+const importing = { file: "", at: 0, of: 0, since: 0, timer: 0 };
+function showImporting() {
+  const { file, at, of, since } = importing;
+  const seconds = Math.floor((performance.now() - since) / 1000);
+  $("importtext").textContent = `Reading ${of > 1 ? `${at} of ${of}: ` : ""}${file}…${seconds >= 2 ? ` ${seconds} s` : ""}`;
+  $("importnote").textContent = isStep(file) && !stepLoaded()
+    ? "Loading the STEP reader first (about 5 MB, once; the browser keeps it)."
+    : of > 1 ? "Parts show below as they are read." : "";
+}
+function importStep(file: string, at: number, of: number) {
+  Object.assign(importing, { file, at, of, since: performance.now() });
+  showImporting();
+  if (!importing.timer) importing.timer = window.setInterval(showImporting, 1000);
+  $("importing").hidden = false;
+}
+function importDone() {
+  clearInterval(importing.timer);
+  importing.timer = 0;
+  $("importing").hidden = true;
+}
+/** A moment for the page to draw (the status, and the parts so far); a tab out of sight draws no frames, so not waited for. */
+const paint = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 50); });
+
+async function addFiles(list: FileList | File[]) {
+  // copied first: the file input empties its list as soon as this returns to it
+  const given = [...list];
   selectPane("parts");
   $("importproblem").hidden = true;
   const problems: string[] = [];
   let files: File[];
+  importStep(given.length === 1 ? given[0].name : `${given.length} files`, 0, 0);
+  await paint();
   try { files = await unzipped(given); } catch { files = []; problems.push("A zip couldn't be read."); }
-  for (const f of files) {
+  let shown = performance.now();
+  for (const [i, f] of files.entries()) {
+    importStep(f.name, i + 1, files.length);
+    await paint();
+    // the parts read so far, every second or so (not after every file: a page of parts takes a while to draw)
+    if (i && performance.now() - shown > 1000) { changed({ sources: true }); shown = performance.now(); await paint(); }
     try {
       const binary = /\.(stl|3mf|step|stp)$/i.test(f.name);
       const text = binary ? "" : await f.text();
@@ -118,9 +151,7 @@ async function addFiles(given: FileList | File[]) {
       const bytes = binary ? new Uint8Array(await f.arrayBuffer()) : undefined;
       let plates: Plate[] | undefined;
       if (bytes && isStep(f.name)) {
-        $("importproblem").textContent = `Reading ${f.name}…`;
-        $("importproblem").hidden = false;
-        try { plates = await readStep(bytes); } catch (e) { throw new Error(`${f.name}: ${(e as Error).message}`); } finally { $("importproblem").hidden = true; }
+        try { plates = await readStep(bytes); } catch (e) { throw new Error(`${f.name}: ${(e as Error).message}`); }
         if (!plates.length) throw new Error(`${f.name}: no bodies in it.`);
       }
       const s = sourceFrom(f.name, bytes ?? text, plates);
@@ -158,6 +189,7 @@ async function addFiles(given: FileList | File[]) {
       problems.push((e as Error).message);
     }
   }
+  importDone();
   if (problems.length) { $("importproblem").textContent = problems.join(" "); $("importproblem").hidden = false; }
   changed({ sources: true });
 }
