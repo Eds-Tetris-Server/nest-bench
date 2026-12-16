@@ -198,6 +198,14 @@ try {
   await ev(`for (const field of [sw, sh]) { field.value = 65; field.dispatchEvent(new Event("input")); }
     const copies = document.querySelector(".copies"); copies.value = 2; copies.dispatchEvent(new Event("change"));`);
   assert.match(await nest(3), /^All 2 copies on 2 sheets/);
+  assert.equal(await ev("cutsheet.selectedOptions[0].textContent"), "Last sheet");
+  await click("#cutsave");
+  await sleep(400);
+  assert.match(await text("cutsaid"), /cube, sheet 2/);
+  await ev('cutsheet.value = "0"');
+  await click("#cutsave");
+  await sleep(400);
+  assert.match(await text("cutsaid"), /cube, sheet 1/);
   await ev('which.value = "1"; which.dispatchEvent(new Event("change"))');
   assert.equal(await ev('document.querySelector("#nestview figcaption:not([hidden])").textContent'), "Sheet 2");
   assert.equal(await ev('document.querySelectorAll("#nestview svg:not([hidden])").length'), 1);

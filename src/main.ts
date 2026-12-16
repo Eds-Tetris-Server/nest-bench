@@ -397,6 +397,7 @@ function drawSheets(id: string, markup: string, first = 0) {
     drawing.before(el("figcaption", {}, title));
   });
 }
+const cutSheet = $<HTMLSelectElement>("cutsheet");
 const which = $<HTMLSelectElement>("which");
 function selectSheet() {
   $("nestview").querySelectorAll("svg").forEach((svg, i) => {
@@ -427,9 +428,10 @@ function showBest() {
   for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = !!check.problems.length;
   $("nest3mf").hidden = typeof printJob() === "string";
   $<HTMLButtonElement>("nest3mf").disabled = !!check.problems.length;
-  const sel = $<HTMLSelectElement>("cutsheet"), was = sel.value;
-  sel.replaceChildren(...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: `sheet ${i + 1}` })));
-  sel.value = was && +was < best.sheets ? was : String(best.sheets - 1);
+  const selected = cutSheet.value;
+  cutSheet.replaceChildren(el("option", { value: "last", textContent: "Last sheet" }),
+    ...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: `Sheet ${i + 1}` })));
+  if (selected !== "" && +selected < best.sheets) cutSheet.value = selected;
   $<HTMLButtonElement>("cutsave").disabled = !!check.problems.length;
 }
 
@@ -452,6 +454,7 @@ function startRun() {
   }
   data = parsed.data;
   best = null; tries = 0; ended = ""; started = performance.now(); latest = null;
+  cutSheet.replaceChildren();
   $("sheets").hidden = true;
   $<HTMLButtonElement>("cutsave").disabled = true;
   drawSheets("nestview", svg(data, [], 1, 0, { lying: true }));
@@ -586,7 +589,7 @@ const piecesPathOf = (loop: StockSheet["keepOut"][number]["outline"]) => piecesP
 /** Saves the sheet chosen as cut: its parts' rough used area, with what it had used before when it came from the library. */
 $("cutsave").addEventListener("click", async () => {
   if (!data || !best) return;
-  const sheet = +$<HTMLSelectElement>("cutsheet").value;
+  const sheet = cutSheet.value === "last" ? best.sheets - 1 : Number(cutSheet.value);
   const check = checkLayout(data, best.layout);
   const loops = check.placed.filter((p) => p.sheet === sheet).map((p) => p.outline);
   const before = sheet === 0 && job.stock ? job.stock.keepOut : [];
@@ -674,6 +677,7 @@ async function openJob(id: string) {
 function load() {
   jobsDialog.close();
   which.value = "";
+  cutSheet.replaceChildren();
   $("nestcard").hidden = true;
   $("nestproblem").hidden = true;
   $("nestliveview").replaceChildren();
