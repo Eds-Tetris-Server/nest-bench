@@ -63,8 +63,13 @@ function changed(what: { sources?: boolean; parts?: boolean } = { parts: true })
 async function save() {
   try {
     await saveJob(job);
-    if (kept === null) kept = await keepStorage();
     renderJobs();
+    // asking the browser to keep the data for good: Firefox asks the user, and the answer may never come, so it is
+    // never waited on (saving, New and the job list went on hold until it was answered)
+    if (kept === null) {
+      kept = false;
+      keepStorage().then((k) => { kept = k; renderJobs(); }, () => {});
+    }
   } catch (e) {
     $("jobsnote").textContent = `Could not save in this browser: ${(e as Error).message}`;
   }

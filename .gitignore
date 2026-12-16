@@ -3,3 +3,4 @@ dist/
 .venv/
 .browser-test/
 .claude/
+.browser-test-ff/

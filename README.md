@@ -26,6 +26,7 @@ Work in progress.
 npm install
 npm test           # the importers, the job, the used area, in Node
 npm run test:browser   # the page in headless Chromium: import, nest, save as cut, a job on the offcut
+npm run test:firefox   # the page in headless Firefox: a 3MF, New, saved jobs, a backup out and in
 npm run typecheck
 npm run serve      # http://localhost:8417/, rebuilt on every change
 npm run build      # dist/: what GitHub Pages serves (.github/workflows/pages.yml builds it on every push to main)
