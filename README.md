@@ -1,8 +1,9 @@
 # nest-bench
 
-Make nesting jobs in the browser: import parts from DXF and SVG, set up the sheets, nest them with
-\nOn the web: https://itsjupiter21.github.io/nest-bench/
-[nest-pack](https://github.com/ItsJupiter21/nest-pack), and keep what you made.
+Make nesting jobs in the browser: import parts from DXF, SVG and 3D-print meshes (STL, OBJ, 3MF), set up the sheets,
+nest them with [nest-pack](https://github.com/ItsJupiter21/nest-pack), and keep what you made.
+
+On the web: https://itsjupiter21.github.io/nest-bench/
 
 Work in progress.
 
