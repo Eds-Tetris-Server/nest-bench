@@ -1,0 +1,499 @@
+// The nest-bench page: files into parts (each file reviewed), the part list, the sheet, the run, and saved jobs.
+// nest-pack is used only through its stable API (its API.md).
+import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
+import type { ExportData, Frame, Best } from "nest-pack";
+import { piecesPath, thumbnail } from "./draw.ts";
+import { JOIN, type Kind } from "./import/index.ts";
+import { type Job, type JobPart, type Source, type Turn, drawingOf, importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "./job.ts";
+import { backupText, deleteJob, keepStorage, listJobs, loadJob, readBackup, saveJob } from "./store.ts";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+const mm = (v: number) => (Math.round(v * 100) / 100).toLocaleString("en-US");
+
+let job: Job = newJob();
+let parts: JobPart[] = [];
+
+// ---------------------------------------------------------------- saving
+
+let saveTimer = 0;
+let kept: boolean | null = null;
+function changed(what: { sources?: boolean; parts?: boolean } = { parts: true }) {
+  job.updated = Date.now();
+  parts = jobParts(job);
+  if (what.sources) renderSources(); else updateSources();
+  renderParts();
+  showResultState();
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(save, 400);
+}
+async function save() {
+  try {
+    await saveJob(job);
+    if (kept === null) kept = await keepStorage();
+    renderJobs();
+  } catch (e) {
+    $("jobsnote").textContent = `Could not save in this browser: ${(e as Error).message}`;
+  }
+}
+
+// ---------------------------------------------------------------- files in
+
+async function addFiles(files: FileList | File[]) {
+  $("importproblem").hidden = true;
+  const problems: string[] = [];
+  for (const f of Array.from(files)) {
+    try {
+      const text = await f.text();
+      if (f.name.toLowerCase().endsWith(".json") && text.includes('"nest-bench backup')) { await restore(text); continue; }
+      const s = sourceFrom(f.name, text);
+      if (s.kind === "json") {
+        const parsed = parseExport(text);
+        if (parsed.error) throw new Error(`${f.name}: ${parsed.error}`);
+        if (!job.sources.length) settingsFrom(job, text);
+        renderSheet();
+      } else {
+        const { error } = drawingOf(s);
+        if (error) throw new Error(`${f.name}: ${error}`);
+      }
+      if (job.name === "New job" && !job.sources.length) { job.name = f.name.replace(/\.[^.]*$/, ""); $<HTMLInputElement>("jobname").value = job.name; }
+      for (const o of job.sources) o.open = false;
+      job.sources.push(s);
+    } catch (e) {
+      problems.push((e as Error).message);
+    }
+  }
+  if (problems.length) { $("importproblem").textContent = problems.join(" "); $("importproblem").hidden = false; }
+  changed({ sources: true });
+}
+
+$("openfiles").addEventListener("click", () => $("files").click());
+$<HTMLInputElement>("files").addEventListener("change", (e) => {
+  const input = e.target as HTMLInputElement;
+  if (input.files) addFiles(input.files);
+  input.value = "";
+});
+document.addEventListener("dragover", (e) => {
+  if (!e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  $("drop").classList.add("over");
+});
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+document.addEventListener("drop", (e) => {
+  $("drop").classList.remove("over");
+  if (!e.dataTransfer?.files.length) return;
+  e.preventDefault();
+  addFiles(e.dataTransfer.files);
+});
+
+// ---------------------------------------------------------------- the review: one card per file
+
+const UNITS: [string, number][] = [["mm", 1], ["cm", 10], ["m", 1000], ["inches", 25.4], ["feet", 304.8], ["px, 96 to the inch", 25.4 / 96], ["pt, 72 to the inch", 25.4 / 72]];
+const cards = new Map<string, { out: HTMLElement; summary: HTMLElement; preview: HTMLElement; mmPer: HTMLInputElement; unit: HTMLSelectElement }>();
+
+function renderSources() {
+  cards.clear();
+  $("sources").replaceChildren(...job.sources.map(sourceCard));
+  updateSources();
+}
+
+function sourceCard(s: Source): HTMLElement {
+  const summary = el("span", { className: "small" });
+  const remove = el("button", { type: "button", className: "linkish small", textContent: "Remove" });
+  remove.addEventListener("click", (e) => {
+    e.preventDefault();
+    job.sources = job.sources.filter((x) => x !== s);
+    for (const k of Object.keys(job.edits)) if (k.startsWith(`${s.id}:`)) delete job.edits[k];
+    changed({ sources: true });
+  });
+  const card = el("details", { className: "source", open: !!s.open }, el("summary", {}, el("strong", { textContent: s.name }), " ", summary, " ", remove));
+  card.addEventListener("toggle", () => { s.open = card.open; });
+  const out = el("div", { className: "review" });
+  const preview = el("figure", { className: "view preview" });
+  if (s.kind === "json") {
+    card.append(out);
+    cards.set(s.id, { out, summary, preview, mmPer: el("input"), unit: el("select") });
+    return card;
+  }
+  const { drawing } = drawingOf(s);
+  importOf(s);                                         // (sets the options on a new source)
+  const o = s.options!;
+
+  // units: a list, and the number itself
+  const unit = el("select");
+  const mmPer = el("input", { type: "number", min: "0", step: "any", value: String(+o.mmPerUnit.toPrecision(10)) });
+  for (const [name, v] of UNITS) unit.append(el("option", { value: String(v), textContent: name }));
+  unit.append(el("option", { value: "", textContent: "other" }));
+  const syncUnit = () => {
+    const hit = UNITS.find(([, v]) => Math.abs(v - o.mmPerUnit) < 1e-12 * v);
+    unit.value = hit ? String(hit[1]) : "";
+  };
+  syncUnit();
+  unit.addEventListener("change", () => {
+    if (!unit.value) { mmPer.focus(); return; }
+    o.mmPerUnit = +unit.value;
+    mmPer.value = String(+o.mmPerUnit.toPrecision(10));
+    changed();
+  });
+  mmPer.addEventListener("input", () => { if (+mmPer.value > 0) { o.mmPerUnit = +mmPer.value; syncUnit(); changed(); } });
+  const units = el("div", { className: "row" },
+    el("label", {}, "One unit is ", unit), el("label", {}, mmPer, " mm"),
+    el("span", { className: "small", textContent: drawing ? `The file: ${drawing.units.mmPerUnit === null ? "" : `${+drawing.units.mmPerUnit.toPrecision(6)} mm, `}${drawing.units.from}.` : "" }));
+
+  // layers
+  const layers = el("div", { className: "row layers" }, el("span", { textContent: "Layers:" }));
+  for (const l of drawing?.layers || []) {
+    const box = el("input", { type: "checkbox", checked: (o.layers ?? []).includes(l.name) });
+    box.addEventListener("change", () => {
+      const set = new Set(o.layers ?? []);
+      if (box.checked) set.add(l.name); else set.delete(l.name);
+      o.layers = drawing!.layers.map((x) => x.name).filter((n) => set.has(n));
+      changed();
+    });
+    layers.append(el("label", { className: "check" }, box, ` ${l.name} `, el("span", { className: "small", textContent: `(${l.pieces}${l.off ? ", off in the file" : ""})` })));
+  }
+
+  // joining and closing
+  const join = el("input", { type: "number", min: "0", step: "any", value: String(o.join ?? JOIN) });
+  join.addEventListener("input", () => { if (+join.value >= 0 && join.value !== "") { o.join = +join.value; changed(); } });
+  const close = el("input", { type: "checkbox", checked: !!o.closeOpen });
+  close.addEventListener("change", () => { o.closeOpen = close.checked; changed(); });
+  const merge = el("input", { type: "checkbox", checked: s.merge });
+  merge.addEventListener("change", () => { s.merge = merge.checked; changed(); });
+  const repairs = el("div", { className: "row" },
+    el("label", {}, "Join ends closer than ", join, " mm"),
+    el("label", { className: "check" }, close, " Close open contours with a straight line"),
+    el("label", { className: "check" }, merge, " Count the same part drawn again as a copy"));
+
+  card.append(units, layers, repairs, out, preview);
+  cards.set(s.id, { out, summary, preview, mmPer, unit });
+  return card;
+}
+
+function updateSources() {
+  for (const s of job.sources) {
+    const c = cards.get(s.id);
+    if (!c) continue;
+    const mine = parts.filter((p) => p.source === s);
+    const copies = mine.reduce((n, p) => n + p.part.copies, 0);
+    if (s.kind === "json") {
+      c.summary.textContent = `nest-layout export · ${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}`;
+      continue;
+    }
+    const { drawing, error } = drawingOf(s);
+    const r = importOf(s);
+    if (!drawing || !r) { c.summary.textContent = error || ""; continue; }
+    const warn: string[] = [];
+    if (r.open.length) warn.push(`${plural(r.open.length, "open contour")} (red): not parts. Join the ends from further apart, or close them with a line.`);
+    if (r.closedByLine) warn.push(`${plural(r.closedByLine, "open contour")} closed with a straight line.`);
+    if (r.crossing) warn.push(`${plural(r.crossing, "loop")} crossing another: the parts there may be wrong.`);
+    if (r.branches.length) warn.push(`${plural(r.branches.length, "point")} where more than two ends meet (red dots): check the parts there.`);
+    if (r.duplicates) warn.push(`${plural(r.duplicates, "piece")} drawn twice, used once.`);
+    if (r.tiny) warn.push(`${plural(r.tiny, "loop")} with no area left out.`);
+    if (r.widestJoin > 1e-4) warn.push(`Ends up to ${mm(r.widestJoin * 1000)} µm apart joined.`);
+    const left = Object.entries(drawing.skipped).map(([k, n]) => `${k} ×${n}`);
+    if (left.length) warn.push(`Left out: ${left.join(", ")}.`);
+    warn.push(...drawing.problems);
+    c.summary.textContent = `${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}` + (r.open.length || r.crossing ? " · needs a look" : "");
+    c.out.replaceChildren(el("p", {}, `${plural(r.shapes.length, "closed shape")} → ${plural(mine.length, "part")}, ` +
+      `${plural(copies, "copy", "copies")}.`), ...(warn.length ? [el("ul", { className: "warnings" }, ...warn.map((w) => el("li", { textContent: w })))] : []));
+    c.preview.innerHTML = previewSvg(r);
+  }
+}
+
+function previewSvg(r: NonNullable<ReturnType<typeof importOf>>): string {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  const out: string[] = [];
+  for (const s of r.shapes) {
+    grow(s.at.x, s.at.y); grow(s.at.x + s.w, s.at.y + s.h);
+    out.push(`<path class="shape" fill-rule="evenodd" transform="translate(${s.at.x} ${-s.at.y})" d="${[s.outline, ...s.holes].map((l) => piecesPath(l)).join("")}"/>`);
+  }
+  for (const c of r.open) {
+    for (const p of c.pieces) { grow(p.a.x, p.a.y); grow(p.b.x, p.b.y); }
+    out.push(`<path class="open" d="${piecesPath(c.pieces, false)}"/>`);
+  }
+  if (!Number.isFinite(x0)) return `<p class="small">Nothing on the layers chosen.</p>`;
+  const size = Math.max(x1 - x0, y1 - y0, 1e-6), pad = size * 0.03;
+  for (const b of r.branches) out.push(`<circle class="branch" cx="${b.x}" cy="${-b.y}" r="${size / 80}"/>`);
+  return `<svg viewBox="${x0 - pad} ${-y1 - pad} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}" role="img" aria-label="The parts found">${out.join("")}</svg>`;
+}
+
+// ---------------------------------------------------------------- the part list
+
+function renderParts() {
+  const rows = parts.map((p) => {
+    const e = job.edits[p.key] ??= {};
+    const edit = () => { job.edits[p.key] = e; changed(); };
+    const name = el("input", { type: "text", value: p.part.id, spellcheck: false, className: "name" });
+    name.addEventListener("change", () => { e.name = name.value; edit(); });
+    const copies = el("input", { type: "number", min: "0", step: "1", value: String(p.part.copies), className: "copies" });
+    copies.addEventListener("change", () => { e.copies = Math.max(0, Math.round(+copies.value || 0)); edit(); });
+    const flip = el("input", { type: "checkbox", checked: p.part.up === "any", title: "It may be cut upside down" });
+    flip.addEventListener("change", () => { e.flip = flip.checked; edit(); });
+    const turn = el("select", {}, el("option", { value: "any", textContent: "any way" }), el("option", { value: "grain", textContent: "half turns (grain)" }), el("option", { value: "none", textContent: "as drawn" }));
+    turn.value = p.part.angles ? (p.part.angles.length === 1 ? "none" : "grain") : "any";
+    turn.addEventListener("change", () => { e.turn = turn.value as Turn; edit(); });
+    const remove = el("button", { type: "button", className: "linkish small", textContent: e.removed ? "Put back" : "Leave out" });
+    remove.addEventListener("click", () => { e.removed = !e.removed; edit(); });
+    const thumb = el("td", { className: "thumbcell" });
+    thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h);
+    const tr = el("tr", { className: e.removed ? "removed" : "" }, thumb, el("td", {}, name, el("div", { className: "small", textContent: p.source.name })),
+      el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}` }), el("td", {}, copies), el("td", {}, flip), el("td", {}, turn), el("td", {}, remove));
+    return tr;
+  });
+  $("partrows").replaceChildren(...rows);
+  $("partlist").hidden = !parts.length;
+  const used = parts.filter((p) => p.part.copies > 0);
+  $("partsum").textContent = parts.length ? `${plural(used.length, "part")}, ${plural(used.reduce((n, p) => n + p.part.copies, 0), "copy", "copies")} to nest.` : "";
+}
+
+// ---------------------------------------------------------------- the sheet
+
+const sheetInputs = { sw: "width", sh: "height", sm: "margin" } as const;
+function renderSheet() {
+  for (const [id, k] of Object.entries(sheetInputs)) $<HTMLInputElement>(id).value = String(job.sheet[k]);
+  $<HTMLInputElement>("sd").value = String(job.distance);
+  $<HTMLSelectElement>("sg").value = job.grain ?? "";
+  $<HTMLInputElement>("smax").value = job.maxSheets ? String(job.maxSheets) : "";
+  $<HTMLInputElement>("sholes").checked = job.partsInHoles;
+}
+for (const [id, k] of Object.entries(sheetInputs)) {
+  $<HTMLInputElement>(id).addEventListener("input", (e) => {
+    const v = +(e.target as HTMLInputElement).value;
+    if (Number.isFinite(v) && (e.target as HTMLInputElement).value !== "") { job.sheet[k] = v; changed(); }
+  });
+}
+$<HTMLInputElement>("sd").addEventListener("input", (e) => { const v = (e.target as HTMLInputElement).value; if (v !== "" && +v >= 0) { job.distance = +v; changed(); } });
+$<HTMLSelectElement>("sg").addEventListener("change", (e) => { const v = (e.target as HTMLSelectElement).value; job.grain = v === "width" || v === "height" ? v : undefined; changed(); });
+$<HTMLInputElement>("smax").addEventListener("input", (e) => { const v = Math.round(+(e.target as HTMLInputElement).value); job.maxSheets = v >= 1 ? v : undefined; changed(); });
+$<HTMLInputElement>("sholes").addEventListener("change", (e) => { job.partsInHoles = (e.target as HTMLInputElement).checked; changed(); });
+$<HTMLInputElement>("jobname").addEventListener("input", (e) => { job.name = (e.target as HTMLInputElement).value || "Untitled"; changed(); });
+
+// ---------------------------------------------------------------- nesting
+
+let run: ReturnType<typeof startNesting> | null = null;
+let data: ExportData | null = null;
+let best: (Best & { efficiency?: number }) | null = null;
+let started = 0, tries = 0, ended = "", timer = 0;
+let latest: Frame | null = null, drawQueued = false;
+
+const exportKey = (e: ExportData) => { const t = JSON.stringify(e); let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return `${t.length}:${h.toString(16)}`; };
+
+function createWorker() {
+  return new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+}
+
+function stopRun() {
+  run?.stop();
+  run = null;
+  clearInterval(timer);
+}
+
+function showState() {
+  if (!data) return;
+  const seconds = Math.floor((performance.now() - started) / 1000);
+  const total = data.parts.reduce((n, p) => n + p.copies, 0);
+  let head: string;
+  if (!best) head = ended ? "No layout found" : "Nesting...";
+  else {
+    const placed = best.layout.placements.length;
+    head = `${placed === total ? "All" : `${placed} of`} ${plural(total, "copy", "copies")} on ${plural(best.sheets, "sheet")}`;
+  }
+  $("nesthead").textContent = head;
+  const use = best?.efficiency !== undefined ? `${Math.round(best.efficiency * 100)}% packed. ` : "";
+  $("neststate").textContent = use + (started ? `${plural(tries, "try", "tries")} in ${seconds} s.\n` : "\n") + (ended || "Press Stop when it is good enough.");
+  $("nestcard").classList.toggle("finished", !!ended);
+  $("neststop").hidden = !!ended;
+}
+
+function showBest() {
+  if (!data || !best) return;
+  const check = checkLayout(data, best.layout);
+  best.efficiency = lastSheetUse(data, check.placed)?.efficiency;
+  $("nestview").innerHTML = svg(data, check.placed, best.sheets, 0, { lying: true });
+  const list = $("nestmissing");
+  const tooBig = new Set(best.tooBig || []);
+  list.replaceChildren(...check.missing.map((m) => el("li", {
+    textContent: `${plural(m.count, "copy", "copies")} of "${m.id}" ${tooBig.has(m.id) ? "fit on the sheet at no allowed angle." : "did not fit."}`,
+  })), ...check.problems.map((p) => el("li", { textContent: p })));
+  list.hidden = !list.children.length;
+  for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = !!check.problems.length;
+}
+
+function showResultState() {
+  if (run || !job.result) return;
+  const stale = !data || exportKey(toExport(job, parts)) !== job.result.madeFor;
+  $("nestsaid").textContent = stale ? "The job has changed since this layout was made: nest again." : "";
+}
+
+function startRun() {
+  stopRun();
+  $("nestproblem").hidden = true;
+  const e = toExport(job, parts);
+  const parsed: { data?: ExportData; error?: string } = e.parts.length ? parseExport(e) : { error: "There are no parts to nest: add some files." };
+  if (!parsed.error && !canWatch() && e.settings.maxSheets) parsed.error = "A limit on the sheets needs WebAssembly, which is off in this browser.";
+  if (parsed.error || !parsed.data) {
+    $("nestproblem").textContent = parsed.error ?? "";
+    $("nestproblem").hidden = false;
+    return;
+  }
+  data = parsed.data;
+  best = null; tries = 0; ended = ""; started = performance.now(); latest = null;
+  $("nestview").innerHTML = svg(data, [], 1, 0, { lying: true });
+  $("nestmissing").hidden = true;
+  $("nestsaid").textContent = "";
+  for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = true;
+  $("nestcard").hidden = false;
+  const can = canWatch();
+  $("nestliveview").innerHTML = "";
+  $("nestlivestate").textContent = can ? "Starting..." : "Watching needs WebAssembly, which is off in this browser.";
+  showState();
+  timer = window.setInterval(showState, 200);
+  const madeFor = exportKey(e);
+  const mine = run = startNesting(data, {
+    createWorker,
+    onBest: (b) => {
+      best = b; tries = b.tries; showBest(); showState();
+      job.result = { layout: b.layout, sheets: b.sheets, efficiency: best.efficiency, madeFor, at: Date.now() };
+      clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1000);
+    },
+    onProgress: (p) => { tries = p.tries; },
+    ...(can ? { onFrame, watching: $<HTMLDetailsElement>("nestlive").open } : {}),
+  });
+  mine.done.then((result) => {
+    if (run !== mine || result.stopped) return;
+    ended = result.none ? "No part fits on the sheet." : "No better layout in the last minute, so it stopped.";
+    run = null; clearInterval(timer); showState();
+  }, (err: Error) => {
+    if (run !== mine) return;
+    ended = `The browser could not run the nesting: ${err.message}`;
+    run = null; clearInterval(timer); showState();
+  });
+}
+
+function onFrame(frame: Frame) {
+  if (!$<HTMLDetailsElement>("nestlive").open) return;
+  latest = frame;
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => {
+    drawQueued = false;
+    if (!latest || !data) return;
+    $("nestliveview").innerHTML = frameSvg(data, latest, { lying: true });
+    $("nestlivestate").textContent = `Try ${latest.pass + 1} · sheet ${latest.sheet + 1} · ${latest.stage}`;
+  });
+}
+$("nestlive").addEventListener("toggle", () => run?.watch($<HTMLDetailsElement>("nestlive").open));
+$("nestgo").addEventListener("click", startRun);
+$("neststop").addEventListener("click", () => { stopRun(); ended = "Stopped."; showState(); });
+
+function download(name: string, text: string, type: string) {
+  const a = el("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+const fileBase = () => (job.name || "job").replace(/[\\/:*?"<>|]+/g, " ").trim() || "job";
+$("nestdxf").addEventListener("click", () => {
+  if (!data || !best) return;
+  try {
+    download(`${fileBase()} ${plural(best.sheets, "sheet")}.dxf`, toDxf(data, best.layout), "application/dxf");
+    $("nestsaid").textContent = "DXF saved, in mm: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), the sheets' edges on SHEET.";
+  } catch (e) { $("nestsaid").textContent = (e as Error).message; }
+});
+$("nestjson").addEventListener("click", () => download(`${fileBase()}.json`, JSON.stringify(toExport(job, parts)), "application/json"));
+$("nestlayout").addEventListener("click", () => { if (best) download(`${fileBase()} layout.json`, JSON.stringify(best.layout), "application/json"); });
+
+/** A saved job's last layout, shown as it was (when the job is still the same). */
+function showSaved() {
+  stopRun();
+  data = null; best = null; ended = "";
+  $("nestcard").hidden = true;
+  if (!job.result) return;
+  const e = toExport(job, parts);
+  if (exportKey(e) !== job.result.madeFor) return;
+  const parsed = parseExport(e);
+  if (!parsed.data) return;
+  data = parsed.data;
+  best = { layout: job.result.layout, sheets: job.result.sheets, tries: 0, tooBig: [] };
+  started = 0; ended = `Saved ${new Date(job.result.at).toLocaleString()}.`;
+  $("nestcard").hidden = false;
+  showBest(); showState();
+}
+
+// ---------------------------------------------------------------- saved jobs
+
+async function renderJobs() {
+  let jobs: Job[] = [];
+  try { jobs = await listJobs(); } catch { /* (no IndexedDB: said by save) */ }
+  $("joblist").replaceChildren(...jobs.map((j) => {
+    const open = el("button", { type: "button", className: "linkish", textContent: j.name || "Untitled" });
+    open.addEventListener("click", () => openJob(j.id));
+    const del = el("button", { type: "button", className: "linkish small", textContent: "Delete" });
+    del.addEventListener("click", async () => {
+      if (!confirm(`Delete the job "${j.name}" from this browser?`)) return;
+      await deleteJob(j.id);
+      if (j.id === job.id) { job = newJob(); load(); }
+      renderJobs();
+    });
+    return el("li", { className: j.id === job.id ? "current" : "" }, open, " ",
+      el("span", { className: "small", textContent: `${new Date(j.updated).toLocaleString()} · ${plural(j.sources.length, "file")}` }), " ", del);
+  }));
+  $("jobsnote").textContent = kept ? "Kept in this browser. Download a backup now and then: a backup is the only copy that is safe from clearing the browser's data."
+    : "Kept in this browser, which may clear them (Safari after 7 days without a visit): download a backup now and then.";
+}
+
+async function openJob(id: string) {
+  const j = await loadJob(id);
+  if (!j) return;
+  job = j;
+  load();
+}
+
+function load() {
+  for (const s of job.sources) s.open = false;
+  $<HTMLInputElement>("jobname").value = job.name;
+  parts = jobParts(job);
+  renderSources();
+  renderParts();
+  renderSheet();
+  showSaved();
+  renderJobs();
+}
+
+async function restore(text: string) {
+  const jobs = readBackup(text);
+  for (const j of jobs) await saveJob(j);
+  $("jobsnote").textContent = `${plural(jobs.length, "job")} opened from the backup.`;
+  renderJobs();
+}
+
+$("jobnew").addEventListener("click", () => { job = newJob(); load(); });
+$("jobbackup").addEventListener("click", async () => download(`nest-bench backup ${new Date().toISOString().slice(0, 10)}.json`, backupText(await listJobs()), "application/json"));
+$("jobrestore").addEventListener("click", () => $("backupfile").click());
+$<HTMLInputElement>("backupfile").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement;
+  const f = input.files?.[0];
+  input.value = "";
+  if (!f) return;
+  try { await restore(await f.text()); } catch (err) { $("jobsnote").textContent = (err as Error).message; }
+});
+
+// ---------------------------------------------------------------- start: the last job, or a new one
+
+(async () => {
+  try {
+    const jobs = await listJobs();
+    if (jobs.length) job = jobs[0];
+  } catch { /* a new job */ }
+  load();
+})();
+
+export type { Kind };

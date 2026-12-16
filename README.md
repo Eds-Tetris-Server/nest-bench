@@ -11,8 +11,14 @@ Work in progress.
   into parts with holes, and the same part drawn several times is counted as copies.
 - nest-pack is a dependency, pinned to a tag, used only through its stable API (its `API.md`).
 
+- The page: `public/index.html` and `src/main.ts` (the review of each file, the part list, the sheet, the run, saved
+  jobs in IndexedDB with backup files). `npm run build` bundles it with esbuild into `dist/`, nest-pack's worker as an
+  entry of its own (`createWorker`), its engine in a chunk only the worker loads.
+
 ```
 npm install
 npm test           # the importers, in Node
 npm run typecheck
+npm run serve      # http://localhost:8417/, rebuilt on every change
+npm run build      # dist/, to publish
 ```

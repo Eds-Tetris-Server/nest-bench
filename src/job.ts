@@ -1,0 +1,169 @@
+// A job: the files it was made from (kept whole, with the choices made in their review), what was changed on each part
+// afterwards, and the sheet. The nest-layout export (the JSON nest-pack runs) is made from it; everything that changes
+// the layout is in that export.
+import type { ExportData, Layout, Part } from "nest-pack";
+import { loopPieces } from "./draw.ts";
+import type { Piece } from "./import/geom.ts";
+import { type Drawing, type ImportOptions, type ImportResult, type Kind, type Shape, defaultOptions, gather, importDrawing, kindOf, readDrawing } from "./import/index.ts";
+import { toPart } from "./import/parts.ts";
+
+/** How a part may turn: any way nest-pack likes, only half turns (keeps a grain), or not at all. */
+export type Turn = "any" | "grain" | "none";
+
+export interface PartEdit { name?: string; copies?: number; flip?: boolean; turn?: Turn; removed?: boolean }
+
+export interface Source {
+  id: string;
+  name: string;
+  kind: Kind | "json";
+  text: string;
+  options?: ImportOptions;
+  /** Count identical parts as copies of one. */
+  merge: boolean;
+  /** The review is open. */
+  open?: boolean;
+}
+
+export interface Job {
+  id: string;
+  name: string;
+  created: number;
+  updated: number;
+  sources: Source[];
+  /** By part key (source id : index). */
+  edits: Record<string, PartEdit>;
+  sheet: { width: number; height: number; margin: number };
+  distance: number;
+  grain?: "width" | "height";
+  partsInHoles: boolean;
+  maxSheets?: number;
+  /** The best layout of the last run, with the export it was made for (to tell when it is out of date). */
+  result?: { layout: Layout; sheets: number; efficiency?: number; madeFor: string; at: number };
+}
+
+export function newJob(): Job {
+  const now = Date.now();
+  return {
+    id: crypto.randomUUID(), name: "New job", created: now, updated: now, sources: [], edits: {},
+    sheet: { width: 1000, height: 600, margin: 10 }, distance: 5, partsInHoles: true,
+  };
+}
+
+/** One row of the part list. */
+export interface JobPart {
+  key: string;
+  source: Source;
+  /** The part as nest-layout writes it, edits applied (id, copies, up, angles). */
+  part: Part;
+  outline: Piece[];
+  holes: Piece[][];
+  /** Copies found in the file. */
+  found: number;
+  edit: PartEdit;
+}
+
+// ---------------------------------------------------------------- reading the sources (kept while the text is the same)
+
+const drawings = new WeakMap<Source, { text: string; drawing?: Drawing; error?: string }>();
+const imports = new Map<string, ImportResult>();
+
+export function drawingOf(s: Source): { drawing?: Drawing; error?: string } {
+  let c = drawings.get(s);
+  if (!c || c.text !== s.text) {
+    c = { text: s.text };
+    try { c.drawing = readDrawing(s.name, s.text); } catch (e) { c.error = (e as Error).message; }
+    drawings.set(s, c);
+  }
+  return c;
+}
+
+export function importOf(s: Source): ImportResult | null {
+  const { drawing } = drawingOf(s);
+  if (!drawing) return null;
+  if (!s.options) s.options = defaultOptions(drawing, s.kind as Kind);
+  const key = `${s.id} ${s.text.length} ${JSON.stringify(s.options)}`;
+  let r = imports.get(key);
+  if (!r) {
+    r = importDrawing(drawing, s.options);
+    imports.set(key, r);
+    if (imports.size > 40) imports.delete(imports.keys().next().value!);
+  }
+  return r;
+}
+
+export function sourceFrom(name: string, text: string): Source {
+  const kind = kindOf(name, text) ?? (text.trimStart().startsWith("{") ? "json" : null);
+  if (!kind) throw new Error(`"${name}" isn't a DXF, an SVG or a nest-layout export.`);
+  return { id: crypto.randomUUID().slice(0, 8), name, kind, text, merge: true, open: kind !== "json" };
+}
+
+const base = (name: string) => name.replace(/\.[^.]*$/, "");
+
+/** Every part of the job, edits applied, ids unique. */
+export function jobParts(job: Job): JobPart[] {
+  const out: JobPart[] = [];
+  for (const s of job.sources) {
+    if (s.kind === "json") {
+      let parts: Part[] = [];
+      try { parts = (JSON.parse(s.text) as ExportData).parts || []; } catch { /* the review says so */ }
+      parts.forEach((p, k) => {
+        const key = `${s.id}:${k}`, edit = job.edits[key] || {};
+        out.push({
+          key, source: s, found: p.copies, edit, outline: loopPieces(p.outline), holes: (p.holes || []).map(loopPieces),
+          part: applyEdit({ ...p }, edit, p.id, p.copies),
+        });
+      });
+      continue;
+    }
+    const r = importOf(s);
+    if (!r) continue;
+    const groups: { shape: Shape; count: number }[] = s.merge ? gather(r.shapes) : r.shapes.map((shape) => ({ shape, count: 1 }));
+    groups.forEach(({ shape, count }, k) => {
+      const key = `${s.id}:${k}`, edit = job.edits[key] || {};
+      const name = groups.length === 1 ? base(s.name) : `${base(s.name)} ${k + 1}`;
+      out.push({
+        key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes,
+        part: applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count),
+      });
+    });
+  }
+  // ids must differ: a second "plate" becomes "plate (2)"
+  const seen = new Set<string>();
+  for (const p of out) {
+    let id = p.part.id, k = 2;
+    while (seen.has(id)) id = `${p.part.id} (${k++})`;
+    seen.add(id);
+    p.part.id = id;
+  }
+  return out;
+}
+
+function applyEdit(p: Part, e: PartEdit, name: string, copies: number): Part {
+  p.id = e.name?.trim() || name;
+  p.copies = e.removed ? 0 : e.copies ?? copies;
+  if (e.flip !== undefined) p.up = e.flip ? "any" : "fixed";
+  if (e.turn === "grain") p.angles = [0, 180];
+  else if (e.turn === "none") p.angles = [0];
+  else if (e.turn === "any") delete p.angles;
+  return p;
+}
+
+/** The job as nest-pack's input: a nest-layout 4 export. */
+export function toExport(job: Job, parts = jobParts(job)): ExportData {
+  const settings: ExportData["settings"] = { sheet: { ...job.sheet }, distance: job.distance, partsInHoles: job.partsInHoles };
+  if (job.grain) settings.grain = job.grain;
+  if (job.maxSheets) settings.maxSheets = job.maxSheets;
+  return { format: "nest-layout 4", units: "mm", settings, parts: parts.filter((p) => p.part.copies > 0).map((p) => p.part) };
+}
+
+/** Settings from a nest-layout export opened into an empty job. */
+export function settingsFrom(job: Job, text: string) {
+  try {
+    const e = JSON.parse(text) as ExportData;
+    if (e.settings?.sheet) job.sheet = { ...e.settings.sheet };
+    if (typeof e.settings?.distance === "number") job.distance = e.settings.distance;
+    if (e.settings?.grain === "width" || e.settings?.grain === "height") job.grain = e.settings.grain;
+    if (typeof e.settings?.partsInHoles === "boolean") job.partsInHoles = e.settings.partsInHoles;
+    if (typeof e.settings?.maxSheets === "number") job.maxSheets = e.settings.maxSheets;
+  } catch { /* not JSON: the review says so */ }
+}

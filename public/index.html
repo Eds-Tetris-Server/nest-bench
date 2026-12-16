@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>nest-bench</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+
+<body>
+  <header>
+    <div class="inside">
+      <div>
+        <h1>nest-bench</h1>
+        <p>Nesting jobs in your browser: parts from DXF and SVG, onto sheets</p>
+      </div>
+      <label class="jobname">Job <input id="jobname" type="text" spellcheck="false" autocomplete="off"></label>
+    </div>
+  </header>
+
+  <main class="inside">
+    <section id="parts" aria-labelledby="partshead">
+      <h2 id="partshead">Parts</h2>
+      <div id="drop" class="drop">
+        <p>Drop DXF or SVG files here, or a nest-layout export (.json).</p>
+        <button type="button" class="button" id="openfiles">Open files…</button>
+        <input type="file" id="files" multiple accept=".dxf,.svg,.json,image/svg+xml,application/json" hidden>
+      </div>
+      <p class="problem" id="importproblem" role="alert" hidden></p>
+      <div id="sources"></div>
+      <table class="partlist" id="partlist" hidden>
+        <thead>
+          <tr><th></th><th>Part</th><th>Size, mm</th><th>Copies</th><th>Turn over</th><th>Turn</th><th></th></tr>
+        </thead>
+        <tbody id="partrows"></tbody>
+      </table>
+      <p class="small" id="partsum"></p>
+    </section>
+
+    <section id="sheetsec" aria-labelledby="sheethead">
+      <h2 id="sheethead">Sheet</h2>
+      <div class="fields">
+        <label>Width, mm <input id="sw" type="number" min="1" step="any"></label>
+        <label>Height, mm <input id="sh" type="number" min="1" step="any"></label>
+        <label>Margin, mm <input id="sm" type="number" min="0" step="any"></label>
+        <label>Distance between parts, mm <input id="sd" type="number" min="0" step="any"></label>
+        <label>Grain <select id="sg"><option value="">none</option><option value="width">along the width</option><option value="height">along the height</option></select></label>
+        <label>Sheets at most <input id="smax" type="number" min="1" step="1" placeholder="no limit"></label>
+        <label class="check"><input id="sholes" type="checkbox"> Parts in holes</label>
+      </div>
+      <p class="small" id="sheetproblem" role="alert"></p>
+    </section>
+
+    <section id="nest" aria-labelledby="nesthead2">
+      <h2 id="nesthead2">Nest</h2>
+      <div class="row">
+        <button type="button" class="button" id="nestgo">Nest</button>
+        <span class="small">Runs on this computer, in the background; it stops by itself after a minute without a better layout.</span>
+      </div>
+      <p class="problem" id="nestproblem" role="alert" hidden></p>
+      <section class="card" id="nestcard" aria-labelledby="nesthead" hidden>
+        <div class="busy">
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <p id="nesthead"></p>
+            <p class="small" id="neststate"></p>
+          </div>
+          <button type="button" id="neststop">Stop</button>
+        </div>
+        <div class="body">
+          <details id="nestlive">
+            <summary>Watch it work</summary>
+            <p class="small livestate" id="nestlivestate" aria-live="off"></p>
+            <figure class="view nestview live" id="nestliveview"></figure>
+          </details>
+          <figure class="view nestview" id="nestview"></figure>
+          <ul class="nestmissing" id="nestmissing" hidden></ul>
+          <div class="row">
+            <button type="button" class="button" id="nestdxf">Download DXF</button>
+            <button type="button" class="linkish" id="nestjson">Download the job (nest-layout export)</button>
+            <button type="button" class="linkish" id="nestlayout">Download the layout</button>
+            <span class="small" id="nestsaid" role="status"></span>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="jobs" aria-labelledby="jobshead">
+      <h2 id="jobshead">Saved jobs</h2>
+      <p class="small" id="jobsnote"></p>
+      <ul class="joblist" id="joblist"></ul>
+      <div class="row">
+        <button type="button" class="linkish" id="jobnew">New job</button>
+        <button type="button" class="linkish" id="jobbackup">Download a backup of all jobs</button>
+        <button type="button" class="linkish" id="jobrestore">Open a backup…</button>
+        <input type="file" id="backupfile" accept=".json,application/json" hidden>
+      </div>
+    </section>
+  </main>
+
+  <footer class="inside">
+    <p>Nesting by <a href="https://github.com/ItsJupiter21/nest-pack">nest-pack</a>: <a href="https://github.com/JeroenGar/sparrow">sparrow</a>
+      (MIT) on <a href="https://github.com/JeroenGar/jagua-rs">jagua-rs</a> (MPL-2.0), by Jeroen Gardeyn, as WebAssembly.
+      <a href="THIRD-PARTY.md">Licences</a>. Everything stays in your browser.</p>
+  </footer>
+</body>
+
+</html>
