@@ -4,7 +4,7 @@ Make nesting jobs in the browser: import parts from DXF, SVG, STEP and 3D-print 
 sheets, nest them with [nest-pack](https://github.com/ItsJupiter21/nest-pack), and take the result back out. Everything
 stays in your browser.
 
-On the web: https://itsjupiter21.github.io/nest-bench/
+On the web: https://nest.spunwave.com (beta, built from the `beta` branch: https://beta.nest.spunwave.com)
 
 ## What the page does
 
