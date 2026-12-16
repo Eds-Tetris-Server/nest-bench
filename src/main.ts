@@ -761,7 +761,8 @@ function startRun() {
   $("nestproblem").hidden = true;
   const e = toExport(job, parts);
   const groups = nestGroups(job, parts);
-  // parts that surely fit on no sheet are left out of the nest (each cost nest-pack room for the others: fits.ts) and
+  // parts that surely fit on no sheet are left out of the nest (nest-pack filled their holes, and lost what it put in
+  // them: fits.ts) and
   // listed as too big; a job of only those is nested as it is, for nest-pack to say nothing fits
   const setAside: string[] = [];
   const exports = (groups.length ? groups.map((g, k) => groupExport(job, g, k === 0)) : [e]).map((x) => {

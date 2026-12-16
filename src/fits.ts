@@ -1,6 +1,7 @@
-// Parts that can't go on the sheet at any angle they may take, found before nesting: nest-pack (v0.9.3) places fewer
-// of the other parts for each such part in a job (each costs it room on its sheets), so they are left out of the
-// nest and listed as too big, as nest-pack would list them.
+// Parts that can't go on the sheet at any angle they may take, found before nesting. With parts in holes, nest-pack
+// (v0.9.3) fills holes before it knows a host fits: small parts put in a too-big part's holes are lost with it (a job
+// of 1/8" plates lost 38 copies in 8 such hosts). So they are left out of the nest and listed as too big, as nest-pack
+// would list them.
 //
 // Only a part that surely can't fit is left out: its outline's points (the ends of its pieces, which lie on it) span
 // no more than the outline does, so when even they don't fit, the part doesn't.
