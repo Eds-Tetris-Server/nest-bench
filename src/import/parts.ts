@@ -32,6 +32,8 @@ export interface Shape {
   t?: number;
   /** Its name in the file, when the file gives one (a DXF block it was inserted from). */
   name?: string;
+  /** The block it was inserted from: shapes from one block are copies of one part, whichever way each lies. */
+  block?: string;
   /** Height, mm (a print's, from a mesh): shown, not nested by. */
   height?: number;
   /** A mesh body's move from its file (mm) to the part's frame: 3 x 4, rows x, y, z. */
@@ -98,7 +100,9 @@ function moments(loops: Pt[][]): { centre: Pt; ixy: number } {
 /** A block's name as a part's: nest-pack's DXF writes "P5 Plate_ Alu_ Gearbox Back" for "Plate, Alu, Gearbox Back". */
 export function blockName(name: string): string {
   const m = /^P\d+ (.+)$/.exec(name);
-  return m ? m[1].replace(/_ /g, ", ") : name;
+  // (nest-pack writes < > / \ " : ; ? * | = ` and commas as "_": "Plate_ Alu_ Gear" was "Plate, Alu, Gear"; a lone
+  // " _ " could have been anything, so it stays)
+  return m ? m[1].replace(/(\S)_ /g, "$1, ") : name;
 }
 
 /** nest-pack's DXF writes a copy it turned over as its mirror image, its block named "... (turned over)". */
@@ -169,8 +173,9 @@ export function shapes(contours: { pieces: Piece[]; layers: string[]; blocks?: s
     const blocks = new Set([...(l.blocks ?? []), ...holeLoops.flatMap((h) => h.blocks ?? [])]);
     const named = blocks.size === 1 ? blockName([...blocks][0]) : undefined;
     const turned = named?.endsWith(TURNED);
+    const block = blocks.size === 1 ? [...blocks][0].replace(/ \(turned over\)$/, "") : undefined;
     out.push((turned ? turnOver : (x: Shape) => x)({
-      ...(named ? { name: turned ? named.slice(0, -TURNED.length) : named } : {}),
+      ...(named ? { name: turned ? named.slice(0, -TURNED.length) : named, block } : {}),
       outline: o, holes: hs, w: box.x1 - box.x0, h: box.y1 - box.y0, area, perimeter,
       at: { x: box.x0, y: box.y0 }, centre, ixy, layers: [...layers],
     }));
