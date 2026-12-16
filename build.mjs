@@ -9,6 +9,7 @@ mkdirSync("dist");
 cpSync("public", "dist", { recursive: true });
 // the licences of all the code built in: nest-bench's own, then nest-pack's notices (sparrow, jagua-rs, SVGnest, Clipper...)
 writeFileSync("dist/THIRD-PARTY.md", `# Licences\n\nnest-bench: MIT, see LICENSE below.\n\n${readFileSync("LICENSE", "utf8")}\n\n` +
+  `## clipper-lib (Boost Software License 1.0), for meshes' outlines\n\nClipper 6.4.2 by Angus Johnson; JavaScript by Timo.\n\n${readFileSync("licenses/BSL-1.0.txt", "utf8")}\n\n` +
   `## fflate (MIT), for 3MF files\n\n${readFileSync("node_modules/fflate/LICENSE", "utf8")}\n\n` +
   `## nest-pack (MIT)\n\n${readFileSync("node_modules/nest-pack/LICENSE", "utf8")}\n\n${readFileSync("node_modules/nest-pack/THIRD-PARTY.md", "utf8")}`);
 

@@ -67,6 +67,8 @@ export interface JobPart {
   holes: Piece[][];
   /** Copies found in the file. */
   found: number;
+  /** A print's height, mm. */
+  height?: number;
   edit: PartEdit;
 }
 
@@ -144,9 +146,10 @@ export function jobParts(job: Job): JobPart[] {
     const keys = shapeKeys(s, groups.map((g) => g.shape));
     groups.forEach(({ shape, count }, k) => {
       const key = keys[k], edit = job.edits[key] || {};
-      const name = groups.length === 1 ? base(s.name) : `${base(s.name)} ${k + 1}`;
+      // a mesh's parts are named by their bodies
+      const name = groups.length === 1 ? base(s.name) : shape.height !== undefined && shape.layers[0] ? shape.layers[0] : `${base(s.name)} ${k + 1}`;
       out.push({
-        key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes,
+        key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes, height: shape.height,
         part: applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count, job.grain),
       });
     });

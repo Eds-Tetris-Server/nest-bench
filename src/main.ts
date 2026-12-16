@@ -177,8 +177,8 @@ function sourceCard(s: Source): HTMLElement {
 
   if (mesh) {
     card.append(units, layers, el("div", { className: "row" }, el("label", { className: "check" }, merge, " Count the same part again as a copy")),
-      el("p", { className: "small", textContent: (drawing!.bodies!.some((b) => b.placed) ? "Each body stays as it lies on the build plate (up is up; not turned over)" : "Each body lies on its largest flat face") +
-        "; its outline is that of its bottom or top, and only holes through it count (as Nest does in Onshape)." }), out, preview);
+      el("p", { className: "small", textContent: (drawing!.bodies!.some((b) => b.placed) ? "Each body stays as it lies on the build plate" : "Each body lies on its largest flat face") +
+        "; it is nested by its outline seen from above, and never turned over." }), out, preview);
   } else card.append(units, layers, repairs, out, preview);
   cards.set(s.id, { out, summary, preview, mmPer, unit });
   return card;
@@ -211,8 +211,7 @@ function updateSources() {
     if (r.closedByLine) warn.push(`${plural(r.closedByLine, "open contour")} closed with a straight line.`);
     if (r.crossing) warn.push(`${plural(r.crossing, "loop")} crossing another: the parts there may be wrong.`);
     if (r.branches.length) warn.push(`${plural(r.branches.length, "point")} where more than two ends meet (red dots): check the parts there.`);
-    if (r.notPlates.length) warn.push(`Not plates, left out: ${r.notPlates.join("; ")}.`);
-    if (r.rectangles.length) warn.push(`Taken as their rectangle (their bottom and top give no outline): ${r.rectangles.join(", ")}.`);
+    if (r.leftOut.length) warn.push(`Left out: ${r.leftOut.join("; ")}.`);
     if (r.duplicates) warn.push(`${plural(r.duplicates, "piece")} drawn twice, used once.`);
     if (r.tiny) warn.push(`${plural(r.tiny, "loop")} with no area left out.`);
     if (r.widestJoin > 1e-4) warn.push(`Ends up to ${mm(r.widestJoin * 1000)} µm apart joined.`);
@@ -271,7 +270,7 @@ function renderParts() {
     const thumb = el("td", { className: "thumbcell" });
     thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h);
     const tr = el("tr", { className: e.removed ? "removed" : "" }, thumb, el("td", {}, name, el("div", { className: "small", textContent: p.source.name })),
-      el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : ""}` }), el("td", {}, copies), el("td", {}, flip), el("td", {}, turn), el("td", {}, remove));
+      el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, copies), el("td", {}, flip), el("td", {}, turn), el("td", {}, remove));
     return tr;
   });
   $("partrows").replaceChildren(...rows);

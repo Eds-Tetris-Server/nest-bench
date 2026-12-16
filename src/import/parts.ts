@@ -28,9 +28,11 @@ export interface Shape {
   centre: Pt;
   ixy: number;
   layers: string[];
-  /** Thickness, mm (parts from a mesh or a STEP). */
+  /** Thickness, mm (a plate's, from a STEP). */
   t?: number;
-  /** Whether it may be turned over (a mesh's part: only when it is the same either side up). */
+  /** Height, mm (a print's, from a mesh): shown, not nested by. */
+  height?: number;
+  /** Whether it may be turned over, when the file says (a print may not). */
   up?: "any" | "fixed";
 }
 

@@ -77,25 +77,24 @@ function valid(shapes: ReturnType<typeof load>["r"]["shapes"]) {
   return parts;
 }
 
-test("STL: a plate with a hole through and a pocket: its size, thickness, one hole, and it may not turn over", () => {
+test("STL: a plate with a hole through and a pocket: its size, height, one hole (the pocket isn't), never turned over", () => {
   const { r } = load("plate.stl", stl(plate(true)));
   assert.equal(r.shapes.length, 1);
   const s = r.shapes[0];
-  near(s.w, 50, 1e-4); near(s.h, 30, 1e-4); near(s.t!, 3, 1e-3);
+  near(s.w, 50, 1e-4); near(s.h, 30, 1e-4); near(s.height!, 3, 1e-3);
   assert.equal(s.holes.length, 1);                      // the pocket is not a hole
   near(s.area, 1500 - 100, 1e-3);
   assert.equal(s.up, "fixed");
   const [p] = valid(r.shapes);
-  assert.equal(p.t, 3);
+  assert.equal(p.t, undefined);
+  assert.equal(p.up, "fixed");
 });
 
-test("STL: the same plate turned and moved in the file comes out the same; a plain plate may turn over", () => {
+test("STL: the same plate turned and moved in the file comes out the same", () => {
   const a = load("a.stl", stl(plate(false))).r.shapes[0];
   const b = load("b.stl", stl(turned(plate(false)))).r.shapes[0];
-  near(b.w, a.w, 1e-3); near(b.h, a.h, 1e-3); near(b.t!, a.t!, 1e-3); near(b.area, a.area, 0.01);
+  near(b.w, a.w, 1e-3); near(b.h, a.h, 1e-3); near(b.height!, a.height!, 1e-3); near(b.area, a.area, 0.01);
   near(b.centre.x, a.centre.x, 0.01); near(b.centre.y, a.centre.y, 0.01);
-  assert.equal(a.up, "any");
-  assert.equal(b.up, "any");
 });
 
 test("STL: two plates in one file are two bodies", () => {
@@ -115,8 +114,33 @@ test("3MF: a body stays as it lies on the plate (no laying flat): standing on it
   const d = readDrawing("edge.3mf", zipSync({ "3D/3dmodel.model": strToU8(model) }));
   const r = importDrawing(d, defaultOptions(d, "3mf"));
   const s = r.shapes[0];
-  near(s.w, 50, 1e-4); near(s.h, 3, 1e-4); near(s.t!, 30, 1e-3);
+  near(s.w, 50, 1e-4); near(s.h, 3, 1e-4); near(s.height!, 30, 1e-3);
   assert.equal(s.up, "fixed");
+});
+
+test("3MF: an overhang counts in the outline (seen from above)", () => {
+  // one body with an overhang: a placed 3MF of a T (stem 10 wide, top 30 wide)
+  const t: number[] = [];
+  const q = (a: number[], b: number[], c: number[], d: number[]) => t.push(...a, ...b, ...c, ...a, ...c, ...d);
+  // the T as one closed solid: profile in x-z, extruded 20 along y
+  const prof = [[10, 0], [20, 0], [20, 10], [30, 10], [30, 15], [0, 15], [0, 10], [10, 10]];
+  for (let k = 0; k < prof.length; k++) {
+    const [ax, az] = prof[k], [bx, bz] = prof[(k + 1) % prof.length];
+    q([ax, 0, az], [bx, 0, bz], [bx, 20, bz], [ax, 20, az]);
+  }
+  const cap = (y: number, flip: boolean) => {
+    const rects = [[10, 0, 20, 10], [0, 10, 30, 15]];
+    for (const [x0, z0, x1, z1] of rects) flip ? q([x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]) : q([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]);
+  };
+  cap(0, false); cap(20, true);
+  const verts: string[] = [], tris: string[] = [];
+  for (let i = 0; i < t.length; i += 3) verts.push(`<vertex x="${t[i]}" y="${t[i + 1]}" z="${t[i + 2]}"/>`);
+  for (let i = 0; i < t.length / 3; i += 3) tris.push(`<triangle v1="${i}" v2="${i + 1}" v3="${i + 2}"/>`);
+  const model = `<model unit="millimeter"><resources><object id="1" type="model"><mesh><vertices>${verts.join("")}</vertices><triangles>${tris.join("")}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>`;
+  const d = readDrawing("t.3mf", zipSync({ "3D/3dmodel.model": strToU8(model) }));
+  const s = importDrawing(d, defaultOptions(d, "3mf")).shapes[0];
+  near(s.w, 30, 1e-4); near(s.h, 20, 1e-4); near(s.area, 600, 1e-3); near(s.height!, 15, 1e-4);
+  assert.equal(s.outline.length, 4);                     // the top's rectangle: the stem is under it
 });
 
 test("OBJ: quads, named by o", () => {

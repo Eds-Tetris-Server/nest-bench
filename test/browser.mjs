@@ -83,7 +83,7 @@ try {
   assert.equal(sum, "5 parts, 6 copies to nest.", sum);
   const sizes = await ev(`[...document.querySelectorAll("#partrows .num")].map((t) => t.textContent).join(" | ")`);
   assert.match(sizes, /127 × 25\.4/);
-  assert.match(sizes, /50 × 30 × 3/);
+  assert.match(sizes, /50 × 30, 3 high/);
   await shot("1-import");
 
   const head = await nest(6);

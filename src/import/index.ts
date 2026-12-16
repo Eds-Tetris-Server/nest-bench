@@ -67,10 +67,8 @@ export interface ImportResult extends Omit<ChainResult, "contours"> {
   tiny: number;
   /** Loops that cross another (neither inside nor outside it): the parts made of them are likely wrong. */
   crossing: number;
-  /** Mesh bodies that aren't plates, with why. */
-  notPlates: string[];
-  /** Mesh bodies whose outline is their rectangle (their bottom and top don't give one). */
-  rectangles: string[];
+  /** Mesh bodies left out, with why. */
+  leftOut: string[];
 }
 
 /** A body laid flat once per scale: ticking bodies on and off doesn't do it again. */
@@ -79,7 +77,7 @@ const flattened = new WeakMap<object, Map<number, ReturnType<typeof flatten>>>()
 export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
   const layers = new Set(o.layers ?? d.layers.filter((l) => !l.off).map((l) => l.name));
   if (d.bodies) {
-    const out: Shape[] = [], notPlates: string[] = [], rectangles: string[] = [];
+    const out: Shape[] = [], leftOut: string[] = [];
     for (const b of d.bodies) {
       if (!layers.has(b.name)) continue;
       let byUnit = flattened.get(b);
@@ -90,10 +88,10 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
         byUnit.set(o.mmPerUnit, f);
       }
       if (f.shape) f = { ...f, shape: { ...f.shape } };
-      if (f.shape) { out.push(f.shape); if (f.outline === "rectangle") rectangles.push(b.name); }
-      else notPlates.push(`${b.name}: ${f.error}`);
+      if (f.shape) out.push(f.shape);
+      else leftOut.push(`${b.name}: ${f.error}`);
     }
-    return { shapes: out, open: [], closedByLine: 0, tiny: 0, crossing: 0, duplicates: 0, branches: [], widestJoin: 0, notPlates, rectangles };
+    return { shapes: out, open: [], closedByLine: 0, tiny: 0, crossing: 0, duplicates: 0, branches: [], widestJoin: 0, leftOut };
   }
   const m: Mat = scale(o.mmPerUnit);
   const drawn = d.drawn.filter((x) => layers.has(x.layer)).map((x) => ({ piece: transformPiece(x.piece, m), layer: x.layer }));
@@ -110,7 +108,7 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
   }
   const s = shapes(closed);
   return {
-    shapes: s.shapes, open: o.closeOpen ? [] : open, closedByLine, tiny: s.tiny, crossing: s.crossing, notPlates: [], rectangles: [],
+    shapes: s.shapes, open: o.closeOpen ? [] : open, closedByLine, tiny: s.tiny, crossing: s.crossing, leftOut: [],
     duplicates: c.duplicates, branches: c.branches, widestJoin: c.widestJoin,
   };
 }

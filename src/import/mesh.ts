@@ -1,12 +1,12 @@
-// Meshes (STL, OBJ, 3MF) into flat parts, by the rules of Nest (nest-pack's featurescript/nestCommon.fs and
-// nestExternal.fs, see docs/STEP.md): the largest flat face goes down, the thickness is the box along it, the part is
-// turned in the plane by its shape (not by how it lies in the file), its outline is that of its bottom or top, and only
-// holes that go through count. New code: only the logic is Nest's. A mesh has no curves, so outlines are polygons.
+// Meshes (STL, OBJ, 3MF) into parts for 3D printing: nested by what the bed sees, the body seen from above. A 3MF's
+// bodies stay as the slicer placed them; an STL's or OBJ's lie on their largest flat face (Nest's nestUp, see
+// docs/STEP.md), and each is turned in the plane by its shape (Nest's nestFlat). Prints are never turned over.
 import { unzipSync, strFromU8 } from "fflate";
 import type { Units } from "./dxf.ts";
 import type { Piece, Pt } from "./geom.ts";
 import { type Shape, shapes } from "./parts.ts";
 import { parseXml, type El } from "./svg.ts";
+import ClipperLib, { type Path } from "clipper-lib";
 
 export interface MeshBody {
   name: string;
@@ -145,10 +145,15 @@ export function read3mf(bytes: Uint8Array): MeshFile {
 
   // plates: Bambu Studio and OrcaSlicer write which object is on which plate
   const plateOf = new Map<string, number>();
+  const nameOf = new Map<string, string>();
   const settings = find("Metadata/model_settings.config");
   if (settings) {
     const doc = parseXml(strFromU8(settings));
     const config = doc.children.find((e) => e.name === "config");
+    for (const o of config?.children.filter((e) => e.name === "object") ?? []) {
+      const n = o.children.find((c) => c.name === "metadata" && c.attrs.key === "name")?.attrs.value;
+      if (n) nameOf.set(o.attrs.id, n);
+    }
     for (const plate of config?.children.filter((e) => e.name === "plate") ?? []) {
       const meta = (e: El, key: string) => e.children.find((c) => c.name === "metadata" && c.attrs.key === key)?.attrs.value;
       const n = +(meta(plate, "plater_id") ?? 0);
@@ -169,7 +174,7 @@ export function read3mf(bytes: Uint8Array): MeshFile {
     const out: number[] = [];
     triangles(path, item.attrs.objectid, matrix3mf(item.attrs.transform), out);
     if (!out.length) continue;
-    const name = obj?.attrs.name || `object ${item.attrs.objectid}`;
+    const name = nameOf.get(item.attrs.objectid) || obj?.attrs.name || `object ${item.attrs.objectid}`;
     bodies.push({ name, tri: new Float64Array(out), plate: plateOf.get(item.attrs.objectid), placed: true });
   }
   if (!bodies.length) throw new Error("This 3MF has nothing on its build plate.");
@@ -257,8 +262,6 @@ const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a: V3): V3 => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l, a[2] / l]; };
 
-/** mm: one thickness when within this (Nest's NEST_SAME_THICKNESS), and ends this close are one point (NEST_NEAR). */
-const SAME = 0.01, NEAR = 0.005;
 
 /** The x axis angles are measured from: world X in the plane, or world Y when X is its normal (nestReference). */
 function reference(up: V3): V3 {
@@ -283,25 +286,12 @@ function hull(pts: Pt[]): Pt[] {
   return lo.slice(0, -1).concat(up.slice(0, -1));
 }
 
-function inPolygon(p: Pt, poly: Pt[]): boolean {
-  let c = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i], b = poly[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
-  }
-  return c;
-}
-
-interface Loop2 { pts: Pt[]; area: number; box: { x0: number; y0: number; x1: number; y1: number } }
-
 export interface FlatResult {
   shape?: Shape;
   error?: string;
-  /** How the part was read: "exact" from its bottom or top, or its rectangle. */
-  outline?: "level" | "rectangle";
 }
 
-/** A body (mm) laid flat as Nest lays a part: a shape with its thickness, whether it may turn over, and its move. */
+/** A body (mm) as a part to print: its outline seen from above, and its height. */
 export function flatten(tri: Float64Array, layer: string, placed = false): FlatResult {
   const w = weld(tri);
   const P = (i: number): V3 => [w.p[3 * i], w.p[3 * i + 1], w.p[3 * i + 2]];
@@ -437,108 +427,34 @@ export function flatten(tri: Float64Array, layer: string, placed = false): FlatR
     }
   }
   const to = chosen!.to;
-  const fx = new Float64Array(n), fy = new Float64Array(n), fz = new Float64Array(n);
-  for (let i = 0; i < n; i++) { const q = to(flat2[i]); fx[i] = q.x; fy[i] = q.y; fz[i] = dot(P(i), up) - z0; }
+  const fx = new Float64Array(n), fy = new Float64Array(n);
+  for (let i = 0; i < n; i++) { const q = to(flat2[i]); fx[i] = q.x; fy[i] = q.y; }
 
-  // the loops of the faces lying flat at the bottom and at the top (nestLevelLoops)
-  const levelLoops = (bottom: boolean): Loop2[] | null => {
-    const inSet = new Uint8Array(T);
-    let any = false;
-    regions.forEach((r) => {
-      const nz = dot(r.n, up);
-      const z = fz[w.t[3 * r.tris[0]]];
-      if (bottom ? nz < -1 + 1e-5 && Math.abs(z) < SAME : nz > 1 - 1e-5 && Math.abs(z - t) < SAME) {
-        for (const i of r.tris) inSet[i] = 1;
-        any = true;
-      }
-    });
-    if (!any) return null;
-    // boundary edges of the set, each the way its own triangle runs
-    const next = new Map<number, number[]>();
-    for (let i = 0; i < T; i++) {
-      if (!inSet[i]) continue;
-      for (let k = 0; k < 3; k++) {
-        const a = w.t[3 * i + k], b = w.t[3 * i + ((k + 1) % 3)];
-        if (edges.get(ek(a, b))!.some((j) => j !== i && inSet[j])) continue;
-        const l = next.get(a);
-        if (l) l.push(b); else next.set(a, [b]);
-      }
-    }
-    const loops: Loop2[] = [];
-    for (const [start] of next) {
-      while ((next.get(start)?.length ?? 0) > 0) {
-        const ids = [start];
-        let at = next.get(start)!.pop()!;
-        while (at !== start) {
-          ids.push(at);
-          const l = next.get(at);
-          if (!l?.length) return null;                 // an open end: not a closed face
-          at = l.pop()!;
-        }
-        let pts = ids.map((i) => ({ x: fx[i], y: fy[i] }));
-        pts = pts.filter((p, k) => {                   // straight runs as one line
-          const a = pts[(k + pts.length - 1) % pts.length], b = pts[(k + 1) % pts.length];
-          const cr = (p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x);
-          return Math.abs(cr) > 1e-9 * Math.max(1, Math.hypot(b.x - a.x, b.y - a.y) ** 2);
-        });
-        if (pts.length < 3) continue;
-        let ar = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        pts.forEach((p, k) => {
-          const q = pts[(k + 1) % pts.length];
-          ar += p.x * q.y - q.x * p.y;
-          x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y);
-        });
-        loops.push({ pts, area: ar / 2, box: { x0, y0, x1, y1 } });
-      }
-    }
-    loops.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
-    return loops;
-  };
-  const valid = (l: Loop2[] | null) => !!l && l.length > 0 && l.slice(1).every((o) => inPolygon(o.pts[0], l[0].pts));
-  const levels = [levelLoops(true), levelLoops(false)];
-  const ok = [valid(levels[0]), valid(levels[1])];
-
-  // the outline (nestShape): the larger level when it holds the other, else the rectangle; holes only where both have one
-  const W = chosen!.w, H = chosen!.h;
-  let contours: Pt[][];
-  let how: "level" | "rectangle" = "level";
-  let at = ok[0] ? 0 : 1;
-  if (ok[0] && ok[1]) {
-    at = Math.abs(levels[1]![0].area) > Math.abs(levels[0]![0].area) ? 1 : 0;
-    const big = levels[at]![0].box, small = levels[1 - at]![0].box;
-    if (small.x0 < big.x0 - NEAR || small.y0 < big.y0 - NEAR || small.x1 > big.x1 + NEAR || small.y1 > big.y1 + NEAR) how = "rectangle";
+  // the outline: the body seen from above (every face that isn't upright, projected, all of them together), as a
+  // printer's bed sees it: overhangs count, and holes are only where one can see through. Points on a 0.1 µm grid.
+  const Q = 1e4;
+  const tris: Path[] = [];
+  for (let i = 0; i < T; i++) {
+    if (!area[i] || Math.abs(dot(normal[i], up)) < 1e-9) continue;
+    const ids = [w.t[3 * i], w.t[3 * i + 1], w.t[3 * i + 2]];
+    if (dot(normal[i], up) < 0) ids.reverse();       // counterclockwise seen from above, so they add up (non-zero)
+    tris.push(ids.map((v) => ({ X: Math.round(fx[v] * Q), Y: Math.round(fy[v] * Q) })));
   }
-  if (!ok[0] && !ok[1]) how = "rectangle";
-  if (how === "rectangle") contours = [[{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }]];
-  else {
-    const loops = levels[at]!, other = ok[1 - at] ? levels[1 - at]! : [];
-    const overlap = (a: Loop2, b: Loop2) => {
-      if (a.box.x0 > b.box.x1 || b.box.x0 > a.box.x1 || a.box.y0 > b.box.y1 || b.box.y0 > a.box.y1) return false;
-      if (Math.abs(a.box.x0 - b.box.x0) <= NEAR && Math.abs(a.box.y0 - b.box.y0) <= NEAR && Math.abs(a.box.x1 - b.box.x1) <= NEAR && Math.abs(a.box.y1 - b.box.y1) <= NEAR) return true;
-      return inPolygon(a.pts[0], b.pts) || inPolygon(b.pts[0], a.pts);
-    };
-    contours = [loops[0].pts];
-    for (const hole of loops.slice(1)) {
-      const there = other.slice(1).find((o) => overlap(hole, o));
-      if (there) contours.push((Math.abs(there.area) < Math.abs(hole.area) ? there : hole).pts);
-    }
-  }
+  const clipper = new ClipperLib.Clipper();
+  clipper.AddPaths(tris, ClipperLib.PolyType.ptSubject, true);
+  const union: Path[] = [];
+  clipper.Execute(ClipperLib.ClipType.ctUnion, union, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  // points within 1 µm of their neighbours' line dropped (a mesh's outline has many on what was one straight edge), and
+  // slivers left by rounding (under 0.001 mm²) dropped
+  const loops = ClipperLib.Clipper.CleanPolygons(union, 10)
+    .filter((path) => path.length >= 3 && Math.abs(ClipperLib.Clipper.Area(path)) > 0.001 * Q * Q)
+    .map((path) => path.map((p) => ({ x: p.X / Q, y: p.Y / Q })));
   const asPieces = (pts: Pt[]): Piece[] => pts.map((a, k) => ({ kind: "line", a, b: pts[(k + 1) % pts.length] }));
-  const s = shapes(contours.map((c) => ({ pieces: asPieces(c), layers: [layer] })));
-  const shape = s.shapes[0];
+  const s = shapes(loops.map((c) => ({ pieces: asPieces(c), layers: [layer] })));
+  // one body is one outline: anything else is a sliver of rounding
+  const shape = s.shapes.reduce<Shape | undefined>((b, x) => (!b || x.area > b.area ? x : b), undefined);
   if (!shape) return { error: "has no outline" };
-
-  // may it turn over (nestUpAny): every face lies at the bottom or the top, or stands upright. A face here is a flat
-  // region (its normal the area-weighted one): a mesh's small facets have noisy normals, so upright is within 1e-3.
-  let either = true;
-  for (const r of regions) {
-    const nz = dot(r.n, up);
-    if (Math.abs(nz) > 1 - 1e-5) {
-      for (const i of r.tris) for (let c = 0; c < 3 && either; c++) { const z = fz[w.t[3 * i + c]]; either = Math.abs(z) < SAME || Math.abs(z - t) < SAME; }
-    } else either = Math.abs(nz) < 1e-3;
-    if (!either) break;
-  }
-  shape.t = Math.round(t * 1000) / 1000;
-  shape.up = either && !placed ? "any" : "fixed";
-  return { shape, outline: how };
+  shape.height = Math.round(t * 1000) / 1000;
+  shape.up = "fixed";                                 // a print isn't turned over
+  return { shape };
 }
