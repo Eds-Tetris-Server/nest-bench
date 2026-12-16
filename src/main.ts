@@ -10,7 +10,7 @@ const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", s
 import { type Job, type JobPart, type Source, type Turn, drawingOf, fromBase64, importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "./job.ts";
 import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
-import { type StockSheet, backupText, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, readBackup, saveJob, saveSheet } from "./store.ts";
+import { type StockSheet, backup, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, restoreBackup, saveJob, saveSheet } from "./store.ts";
 
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -57,7 +57,8 @@ async function addFiles(files: FileList | File[]) {
     try {
       const binary = /\.(stl|3mf)$/i.test(f.name);
       const text = binary ? "" : await f.text();
-      if (f.name.toLowerCase().endsWith(".json") && text.includes('"nest-bench backup')) { await restore(text); continue; }
+      if (f.name.toLowerCase().endsWith(".json") && text.includes('"nest-bench backup')) { await restore(new TextEncoder().encode(text)); continue; }
+      if (/\.zip$/i.test(f.name)) { await restore(new Uint8Array(await f.arrayBuffer())); continue; }
       const s = sourceFrom(f.name, binary ? new Uint8Array(await f.arrayBuffer()) : text);
       if (s.kind === "json") {
         const parsed = parseExport(text);
@@ -441,8 +442,9 @@ $("nestlive").addEventListener("toggle", () => run?.watch($<HTMLDetailsElement>(
 $("nestgo").addEventListener("click", startRun);
 $("neststop").addEventListener("click", () => { stopRun(); ended = "Stopped."; showState(); });
 
-function download(name: string, text: string, type: string) {
-  const a = el("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name });
+function download(name: string, text: string, type: string) { downloadBytes(name, text, type); }
+function downloadBytes(name: string, data: string | Uint8Array, type: string) {
+  const a = el("a", { href: URL.createObjectURL(new Blob([data as BlobPart], { type })), download: name });
   document.body.append(a);
   a.click();
   a.remove();
@@ -482,10 +484,7 @@ $("nest3mf").addEventListener("click", () => {
     importOf(pj.source);
     const mmPerUnit = pj.source.options!.mmPerUnit;
     const w = write3mf(bytes, mmPerUnit, pj.parts, best.layout.placements, bed);
-    const blob = new Blob([w.bytes as Uint8Array<ArrayBuffer>], { type: "model/3mf" });
-    const a = el("a", { href: URL.createObjectURL(blob), download: `${fileBase()} nested.3mf` });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    downloadBytes(`${fileBase()} nested.3mf`, w.bytes, "model/3mf");
     $("nestsaid").textContent = `3MF saved: ${plural(best.sheets, "plate")} nested` + (w.plates > best.sheets ? `, then ${plural(w.plates - best.sheets, "plate")} of what wasn't in the job or didn't fit` : "") +
       (w.clones ? `; ${plural(w.clones, "copy", "copies")} added` : "") + ". Open it in Bambu Studio or OrcaSlicer and slice.";
   } catch (e) { $("nestsaid").textContent = (e as Error).message; }
@@ -623,24 +622,25 @@ function load() {
   renderLibrary();
 }
 
-async function restore(text: string) {
-  const { jobs, sheets } = readBackup(text);
-  for (const j of jobs) await saveJob(j);
-  for (const s of sheets) await saveSheet(s);
-  $("jobsnote").textContent = `${plural(jobs.length, "job")} and ${plural(sheets.length, "library sheet")} opened from the backup.`;
-  renderJobs();
+async function restore(bytes: Uint8Array) {
+  const { jobs, sheets } = await restoreBackup(bytes);
+  await renderJobs();
   renderLibrary();
+  $("jobsnote").textContent = `${plural(jobs, "job")} and ${plural(sheets, "library sheet")} opened from the backup.`;
 }
 
 $("jobnew").addEventListener("click", () => { job = newJob(); load(); });
-$("jobbackup").addEventListener("click", async () => download(`nest-bench backup ${new Date().toISOString().slice(0, 10)}.json`, backupText(await listJobs(), await listSheets()), "application/json"));
+$("jobbackup").addEventListener("click", async () => {
+  try { downloadBytes(`nest-bench backup ${new Date().toISOString().slice(0, 10)}.zip`, await backup(), "application/zip"); }
+  catch (e) { $("jobsnote").textContent = `Could not make the backup: ${(e as Error).message}`; }
+});
 $("jobrestore").addEventListener("click", () => $("backupfile").click());
 $<HTMLInputElement>("backupfile").addEventListener("change", async (e) => {
   const input = e.target as HTMLInputElement;
   const f = input.files?.[0];
   input.value = "";
   if (!f) return;
-  try { await restore(await f.text()); } catch (err) { $("jobsnote").textContent = (err as Error).message; }
+  try { await restore(new Uint8Array(await f.arrayBuffer())); } catch (err) { $("jobsnote").textContent = (err as Error).message; }
 });
 
 // ---------------------------------------------------------------- start: the last job, or a new one
@@ -648,7 +648,7 @@ $<HTMLInputElement>("backupfile").addEventListener("change", async (e) => {
 (async () => {
   try {
     const jobs = await listJobs();
-    if (jobs.length) job = jobs[0];
+    if (jobs.length) job = (await loadJob(jobs[0].id)) ?? job;
   } catch { /* a new job */ }
   load();
 })();

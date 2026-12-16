@@ -1,9 +1,13 @@
 // Saved jobs, in the browser's IndexedDB (database "nest-bench": this site's address is shared with other projects).
 // A backup file holds them all; the browser may clear its storage (Safari after 7 days without a visit), so keep one.
+// A job's files are kept once each, by their SHA-256, as their bytes (or text), apart from the jobs: saving a job
+// (every edit) then writes only the job, not its files again.
 import type { Zone } from "nest-pack";
-import type { Job } from "./job.ts";
+import type { Job, Source } from "./job.ts";
+import { fromBase64, toBase64 } from "./job.ts";
+import { type FileData, BACKUP, readBackupFile, writeBackupFile } from "./backup.ts";
 
-const DB = "nest-bench", JOBS = "jobs", SHEETS = "sheets";
+const DB = "nest-bench", JOBS = "jobs", SHEETS = "sheets", FILES = "files";
 
 /** A sheet in the library: partly used (its used area a no-go zone), to start another job on. */
 export interface StockSheet {
@@ -24,11 +28,12 @@ export interface StockSheet {
 let opened: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   opened ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB, 2);
+    const r = indexedDB.open(DB, 3);
     r.onupgradeneeded = () => {
       const names = r.result.objectStoreNames;
       if (!names.contains(JOBS)) r.result.createObjectStore(JOBS, { keyPath: "id" });
       if (!names.contains(SHEETS)) r.result.createObjectStore(SHEETS, { keyPath: "id" });
+      if (!names.contains(FILES)) r.result.createObjectStore(FILES, { keyPath: "hash" });
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
@@ -44,14 +49,84 @@ function request<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBReque
   }));
 }
 
-/** A job as stored: plain data (the review's caches and open state left out). */
-function plain(job: Job): Job {
-  return JSON.parse(JSON.stringify(job));
+/** A source's file as stored: bytes for a binary one, else its text. */
+function fileData(s: Source): FileData { return s.encoding === "base64" ? fromBase64(s.text) : s.text; }
+
+/** A file's name in the store: its SHA-256, in hex. Worked out once per source. */
+const hashes = new WeakMap<Source, string>();
+async function hashOf(s: Source): Promise<string> {
+  let h = hashes.get(s);
+  if (!h) {
+    const d = fileData(s);
+    const bytes = typeof d === "string" ? new TextEncoder().encode(d) : d;
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
+    h = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+    hashes.set(s, h);
+  }
+  return h;
+}
+/** Files already in the store (this visit). */
+const stored = new Set<string>();
+
+/** A job as stored: plain data, each source's file by its hash (the review's caches and open state left out). */
+async function stripped(job: Job): Promise<Job> {
+  const j: Job = JSON.parse(JSON.stringify({ ...job, sources: [] }));
+  for (const s of job.sources) {
+    const { text: _text, open: _open, ...rest } = s;
+    j.sources.push({ ...JSON.parse(JSON.stringify(rest)), text: "", file: await hashOf(s) });
+  }
+  return j;
 }
 
-export const saveJob = (job: Job) => request("readwrite", (s) => s.put(plain(job)));
-export const loadJob = (id: string) => request<Job | undefined>("readonly", (s) => s.get(id));
-export const deleteJob = (id: string) => request("readwrite", (s) => s.delete(id));
+/** A stored job's sources with their files again. */
+async function filled(job: Job, get: (hash: string) => Promise<FileData | undefined>): Promise<Job> {
+  for (const s of job.sources) {
+    if (!s.file) continue;                              // (saved before files were kept apart: its text is in it)
+    const d = await get(s.file);
+    if (d === undefined) throw new Error(`The file "${s.name}" of the job "${job.name}" is missing from this browser.`);
+    s.text = typeof d === "string" ? d : toBase64(d);
+    hashes.set(s, s.file);
+    delete s.file;
+  }
+  return job;
+}
+
+const getFile = async (hash: string): Promise<FileData | undefined> => {
+  const r = await request<{ hash: string; data: FileData | Blob } | undefined>("readonly", (st) => st.get(hash), FILES);
+  if (!r) return undefined;
+  return r.data instanceof Blob ? new Uint8Array(await r.data.arrayBuffer()) : r.data;
+};
+
+export async function saveJob(job: Job): Promise<void> {
+  const j = await stripped(job);
+  for (let k = 0; k < job.sources.length; k++) {
+    const hash = j.sources[k].file!;
+    if (stored.has(hash)) continue;
+    const there = await request<number>("readonly", (st) => st.count(hash), FILES);
+    if (!there) {
+      const d = fileData(job.sources[k]);
+      await request("readwrite", (st) => st.put({ hash, data: typeof d === "string" ? d : new Blob([d as Uint8Array<ArrayBuffer>]) }), FILES);
+    }
+    stored.add(hash);
+  }
+  await request("readwrite", (s) => s.put(j));
+}
+
+/** A job with its files. */
+export async function loadJob(id: string): Promise<Job | undefined> {
+  const j = await request<Job | undefined>("readonly", (s) => s.get(id));
+  return j && filled(j, getFile);
+}
+
+/** Deletes a job, and the files no other job has. */
+export async function deleteJob(id: string): Promise<void> {
+  await request("readwrite", (s) => s.delete(id));
+  const keep = new Set((await listJobs()).flatMap((j) => j.sources.map((s) => s.file).filter(Boolean)));
+  const all = await request<IDBValidKey[]>("readonly", (st) => st.getAllKeys(), FILES);
+  for (const hash of all) if (!keep.has(String(hash))) { await request("readwrite", (st) => st.delete(hash), FILES); stored.delete(String(hash)); }
+}
+
+/** The saved jobs, newest first, without their files (for listing; `loadJob` gives one whole). */
 export async function listJobs(): Promise<Job[]> {
   const all = await request<Job[]>("readonly", (s) => s.getAll());
   return all.sort((a, b) => b.updated - a.updated);
@@ -70,20 +145,24 @@ export async function keepStorage(): Promise<boolean> {
   return (await navigator.storage.persisted()) || navigator.storage.persist();
 }
 
-export const BACKUP = "nest-bench backup 1";
-
-export function backupText(jobs: Job[], sheets: StockSheet[]): string {
-  return JSON.stringify({ format: BACKUP, saved: new Date().toISOString(), jobs, sheets });
+/** Every job, library sheet and file, as one backup file (a zip). */
+export async function backup(): Promise<Uint8Array> {
+  const jobs = await listJobs();
+  const files = new Map<string, FileData>();
+  for (const hash of new Set(jobs.flatMap((j) => j.sources.map((s) => s.file).filter((f): f is string => !!f)))) {
+    const d = await getFile(hash);
+    if (d !== undefined) files.set(hash, d);
+  }
+  // jobs saved before files were kept apart carry their text: kept as it is
+  return writeBackupFile(jobs, await listSheets(), files);
 }
 
-/** The jobs and library sheets in a backup file; throws a sentence for the user. */
-export function readBackup(text: string): { jobs: Job[]; sheets: StockSheet[] } {
-  let data: unknown;
-  try { data = JSON.parse(text); } catch { throw new Error("This file isn't a nest-bench backup (not JSON)."); }
-  const d = data as { format?: string; jobs?: Job[]; sheets?: StockSheet[] };
-  if (d.format !== BACKUP || !Array.isArray(d.jobs)) throw new Error("This file isn't a nest-bench backup.");
-  return {
-    jobs: d.jobs.filter((j) => j && typeof j.id === "string" && Array.isArray(j.sources)),
-    sheets: (d.sheets || []).filter((s) => s && typeof s.id === "string" && Array.isArray(s.keepOut)),
-  };
+/** Opens a backup file into this browser: its jobs (with their files) and library sheets; how many of each. */
+export async function restoreBackup(bytes: Uint8Array): Promise<{ jobs: number; sheets: number }> {
+  const b = readBackupFile(bytes);
+  for (const j of b.jobs) await saveJob(await filled(j, async (h) => b.files.get(h)));
+  for (const s of b.sheets) await saveSheet(s);
+  return { jobs: b.jobs.length, sheets: b.sheets.length };
 }
+
+export { BACKUP };

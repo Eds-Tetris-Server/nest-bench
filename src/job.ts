@@ -22,6 +22,8 @@ export interface Source {
   merge: boolean;
   /** The review is open. */
   open?: boolean;
+  /** Saved: the file's SHA-256 in the store (its text is then left out of the saved job). */
+  file?: string;
   /** How `text` holds the file: base64 for a binary one (STL, 3MF). */
   encoding?: "base64";
   /** The units were chosen in the review (so a file that doesn't say its units no longer needs a look). */

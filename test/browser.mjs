@@ -124,6 +124,29 @@ try {
   const back = read3mf(new Uint8Array(readFileSync(join(downloads, file))));
   assert.deepEqual(back.bodies.map((b) => b.plate), [1, 1, 1]);
   await shot("4-plates");
+
+  // saving: the job comes back after a reload; its file is kept apart, so the job's record is small
+  await sleep(800);
+  await send("Page.reload");
+  await sleep(2500);
+  assert.equal(await ev(`document.getElementById("jobname").value`), "two-plates");
+  assert.equal(await text("partsum"), "2 parts, 3 copies to nest.");
+  const sizes2 = await ev(`new Promise((ok) => { const r = indexedDB.open("nest-bench"); r.onsuccess = () => {
+    const t = r.result.transaction(["jobs", "files"]); const jobs = t.objectStore("jobs").getAll(), files = t.objectStore("files").getAll();
+    t.oncomplete = () => ok({ job: Math.max(...jobs.result.map((j) => JSON.stringify(j).length)), files: files.result.length, blob: files.result.some((f) => f.data instanceof Blob) });
+  }; })`);
+  assert.ok(sizes2.job < 20000, `a saved job is ${sizes2.job} characters`);
+  assert.equal(sizes2.blob, true);
+  // a backup (a zip) opens again
+  await click("#jobbackup");
+  await sleep(1500);
+  const zip = readdirSync(downloads).find((f) => f.endsWith(".zip"));
+  assert.ok(zip, "no backup downloaded");
+  const doc2 = await send("DOM.getDocument");
+  const q2 = await send("DOM.querySelector", { nodeId: doc2.root.nodeId, selector: "#backupfile" });
+  await send("DOM.setFileInputFiles", { nodeId: q2.nodeId, files: [join(downloads, zip)] });
+  await sleep(1500);
+  assert.match(await text("jobsnote"), /^3 jobs and 1 library sheet opened from the backup\.$/);
   assert.deepEqual(errors, []);
   console.log("browser test: passed");
 } finally {
