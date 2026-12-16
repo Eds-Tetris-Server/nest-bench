@@ -115,8 +115,15 @@ try {
   assert.ok(await ev('document.querySelector(".flip").disabled && !document.querySelector(".flip").checked'));
   await click("#partrows .top");
   assert.ok(await ev('!document.querySelector(".flip").disabled && document.querySelector(".flip").checked'));
+  // the layout is beside the list: no Layout tab; on a phone it is one, and back wider, the parts again
+  assert.equal(await ev('document.querySelector(\'[aria-controls="nest"]\').offsetWidth'), 0);
+  await resize(600);
+  assert.ok(await ev('!nest.offsetWidth && parts.offsetWidth'));
   await click('[aria-controls="nest"]');
   assert.ok(await ev('nest.offsetWidth && !parts.offsetWidth'));
+  await resize(1024);
+  await sleep(200);
+  assert.ok(await ev('nest.offsetWidth && parts.offsetWidth'));
   await resize(1440);
   await click("#manage");
   assert.ok(await ev('document.querySelector("#jobs").open'));

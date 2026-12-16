@@ -52,6 +52,9 @@ function selectPane(id: string) {
   for (const button of panes) button.setAttribute("aria-pressed", String(button.getAttribute("aria-controls") === id));
 }
 for (const button of panes) button.addEventListener("click", () => selectPane(button.getAttribute("aria-controls")!));
+// wider than a phone, the layout is beside the list (no Layout tab): back to the parts if it was chosen
+const phone = matchMedia("(max-width: 46rem)");
+phone.addEventListener("change", () => { if (!phone.matches && workspace.dataset.pane === "nest") selectPane("parts"); });
 const jobsDialog = $<HTMLDialogElement>("jobs");
 $("manage").addEventListener("click", () => jobsDialog.showModal());
 
