@@ -259,6 +259,7 @@ nav { display: none; }
 .nestbar .actions { display: grid; gap: .3rem; }
 .nestbar .actions .row { margin: 0; }
 .fields .wide { grid-column: span 2; }
+.fields .problem { grid-column: 1 / -1; margin: 0; padding: .4rem .7rem; }
 .defaults { margin: .6rem 0 0; display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
 .partlist tr.grouphead { display: block; padding: .9rem 0 .2rem; border-top: 1px solid var(--line); }
 .partlist tr.grouphead th { display: block; text-align: left; font-weight: 700; color: inherit; padding: 0; border: 0; }

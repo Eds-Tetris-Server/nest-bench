@@ -141,6 +141,15 @@ test("common-line cutting: the export asks for it with its kerf (0 when none), a
   const text = toDxf(e, layout, { blocks: false });
   const on = (layer: string) => text.split("\r\n").filter((l, i, all) => l === layer && all[i - 1] === "8").length;
   assert.equal(on("COMMON"), 1);
+  // with a kerf: shared edges that far apart; the DXF's cut paths meet on the shared cut, cut once
+  job.kerf = 0.2;
+  const ek = toExport(job), byKerf = [{ ...layout[0] }, { ...layout[1], x: 110.2 }];
+  assert.deepEqual(checkLayout(ek, byKerf).problems, []);
+  const cut = toDxf(ek, byKerf, { blocks: false, kerf: 0.2 });
+  assert.equal(cut.split("\r\n").filter((l, i, all) => l === "COMMON" && all[i - 1] === "8").length, 1);
+  assert.match(cut, /\r\n10\r\n110\.1\r\n/);
+  assert.throws(() => toDxf(ek, byKerf, { kerf: 0.3 }));
+  delete job.kerf;
   // without it, the same layout is too close
   delete job.commonLine;
   assert.ok(checkLayout(toExport(job), layout).problems.length);

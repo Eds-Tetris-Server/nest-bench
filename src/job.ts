@@ -69,7 +69,8 @@ export interface Job {
   maxSheets?: number;
   /** Common-line cutting: straight edges of two parts lined up to be cut once (nest-layout 4's settings.commonLine). */
   commonLine?: boolean;
-  /** mm: the cut's width for common-line cutting; 0 or none: the drawn lines are the cut's path, shared edges touch. */
+  /** mm: the cut's width. The DXF draws the cut paths (the parts come out true), and common-line cutting puts shared
+   * edges this far apart. 0 or none: the lines as drawn (shared edges touch). */
   kerf?: number;
   /** Its job type's id (defaults.ts); none: guessed from its files. */
   type?: string;

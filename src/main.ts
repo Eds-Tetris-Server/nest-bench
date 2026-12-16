@@ -645,28 +645,31 @@ function renderSheet() {
   // (common-line cutting: for cutting, not printing; the kerf only while it's on)
   $("scommonl").hidden = typeOf(job).prints;
   $<HTMLInputElement>("scommon").checked = !!job.commonLine;
-  $("skerfl").hidden = !job.commonLine || typeOf(job).prints;
+  $("skerfl").hidden = typeOf(job).prints;
   $<HTMLInputElement>("skerf").value = job.kerf ? shown(job.kerf) : "";
+  showKerf();
 }
+/** A kerf wider than the gap: the cut paths of neighbours would overlap. */
+const showKerf = () => { $("kerfwide").hidden = typeOf(job).prints || !((job.kerf ?? 0) > job.distance); };
 for (const [id, k] of Object.entries(sheetInputs)) {
   $<HTMLInputElement>(id).addEventListener("input", (e) => {
     const v = +(e.target as HTMLInputElement).value;
     if (Number.isFinite(v) && (e.target as HTMLInputElement).value !== "") { job.sheet[k] = v; changed(); if (k !== "margin") { renderLibrary(); renderHoldings(); } }
   });
 }
-$<HTMLInputElement>("sd").addEventListener("input", (e) => { const v = (e.target as HTMLInputElement).value; if (v !== "" && +v >= 0) { job.distance = +v; changed(); } });
+$<HTMLInputElement>("sd").addEventListener("input", (e) => { const v = (e.target as HTMLInputElement).value; if (v !== "" && +v >= 0) { job.distance = +v; showKerf(); changed(); } });
 $<HTMLSelectElement>("sg").addEventListener("change", (e) => { const v = (e.target as HTMLSelectElement).value; job.grain = v === "width" || v === "height" ? v : undefined; changed(); });
 $<HTMLInputElement>("sbymat").addEventListener("change", (e) => { job.byMaterial = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("smax").addEventListener("input", (e) => { const v = Math.round(+(e.target as HTMLInputElement).value); job.maxSheets = v >= 1 ? v : undefined; changed(); });
 $<HTMLInputElement>("sholes").addEventListener("change", (e) => { job.partsInHoles = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("scommon").addEventListener("change", (e) => {
   if ((e.target as HTMLInputElement).checked) job.commonLine = true; else delete job.commonLine;
-  $("skerfl").hidden = !job.commonLine;
   changed();
 });
 $<HTMLInputElement>("skerf").addEventListener("input", (e) => {
   const t = (e.target as HTMLInputElement).value, v = +t;
   if (t === "" || v === 0) delete job.kerf; else if (v > 0) job.kerf = v; else return;
+  showKerf();
   changed();
 });
 /** The type's defaults onto the job (a 3MF's bed keeps the size). */

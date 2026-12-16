@@ -57,4 +57,11 @@ test("DXFs of a job nested by material: one per group, one per sheet, or one", a
   for (const f of byGroup) assert.match(f.text, /CUT-OUTSIDE/);
   assert.equal(dxfFiles("sheet", job, parts, whole, j.layout, j.sheets, j.names).length, 3);
   assert.equal(dxfFiles("job", job, parts, whole, j.layout, j.sheets, j.names).length, 1);
+  // with a kerf: the cut paths, in every way of splitting (a part's frame from -kerf/2)
+  const plain = (["group", "sheet", "job"] as const).map((s) => dxfFiles(s, job, parts, whole, j.layout, j.sheets, j.names).map((f) => f.text));
+  job.kerf = 0.2;
+  (["group", "sheet", "job"] as const).forEach((s, i) => dxfFiles(s, job, parts, whole, j.layout, j.sheets, j.names).forEach((f, k) => {
+    assert.notEqual(f.text, plain[i][k]);
+    assert.match(f.text, /\r\n10\r\n-0\.1\r\n/);
+  }));
 });

@@ -287,11 +287,15 @@ try {
   assert.deepEqual(laserDemo, { sum: "8 parts, 9 copies to nest.", type: "Laser 600 × 400 plywood (demo)", groups: 1 });
   assert.equal(await ev(`document.getElementById("sg").value`), "width");
   assert.match(await text("demotitle"), /Laser: plywood parts/);
-  // common-line cutting: the kerf box only while it's ticked; the shared cuts drawn and counted
+  // common-line cutting: the shared cuts drawn and counted
   assert.equal(await ev(`document.getElementById("scommonl").hidden`), false);
-  assert.equal(await ev(`document.getElementById("skerfl").hidden`), true);
-  await click("#scommon");
+  // (the kerf: for cutting jobs; one wider than the gap is said)
   assert.equal(await ev(`document.getElementById("skerfl").hidden`), false);
+  await ev(`{ const k = document.getElementById("skerf"); k.value = "5"; k.dispatchEvent(new Event("input")); }`);
+  assert.equal(await ev(`document.getElementById("kerfwide").hidden`), false);
+  await ev(`{ const k = document.getElementById("skerf"); k.value = "0.2"; k.dispatchEvent(new Event("input")); }`);
+  assert.equal(await ev(`document.getElementById("kerfwide").hidden`), true);
+  await click("#scommon");
   await nest(8);
   const sharedSaid = await text("neststate"), sharedDrawn = await ev(`document.querySelectorAll("#nestview .common").length`);
   log(`common line: ${sharedDrawn} drawn; ${sharedSaid}`);
@@ -303,6 +307,7 @@ try {
   const printDemo = await demo(2);
   assert.deepEqual(printDemo, { sum: "3 parts, 8 copies to nest.", type: "3D printer 256 mm (demo)", groups: 2 });
   assert.equal(await ev(`document.getElementById("scommonl").hidden`), true);
+  assert.equal(await ev(`document.getElementById("skerfl").hidden`), true);
   await click("#demohide");
   assert.equal(await ev(`document.getElementById("demotips").hidden`), true);
   assert.deepEqual(errors, []);

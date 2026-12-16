@@ -11,7 +11,7 @@ export interface Defaults {
   grain?: "width" | "height";
   maxSheets?: number;
   byMaterial?: boolean;
-  /** Common-line cutting (nest-layout 4's settings.commonLine) and its kerf, mm (0 when left out). */
+  /** Common-line cutting (nest-layout 4's settings.commonLine); the kerf, mm (0 when left out): the DXF's cut paths. */
   commonLine?: boolean;
   kerf?: number;
 }

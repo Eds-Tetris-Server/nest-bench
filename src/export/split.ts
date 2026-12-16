@@ -58,13 +58,15 @@ export function dxfFiles(split: FileSplit, job: Job, parts: JobPart[], data: Exp
   const sets = sheetSets(split, sheets, names);
   const groups = nestGroups(job, parts);
   const own = split === "group" && groups.length && names.length ? splitLayout(job, groups, layout, names) : null;
+  // (with a kerf, the cut paths: the parts come out true)
+  const kerf = job.kerf ?? 0;
   return sets.map((set) => {
-    if (split === "sheet") return { label: set.label, sheets: 1, text: toDxf(data, layout, { sheet: set.sheets[0] }) };
+    if (split === "sheet") return { label: set.label, sheets: 1, text: toDxf(data, layout, { sheet: set.sheets[0], kerf }) };
     if (own) {
       const k = groups.findIndex((g) => g.label === set.label);
-      return { label: set.label, sheets: set.sheets.length, text: toDxf(parseExport(groupExport(job, groups[k], groups)).data!, own[k]) };
+      return { label: set.label, sheets: set.sheets.length, text: toDxf(parseExport(groupExport(job, groups[k], groups)).data!, own[k], { kerf }) };
     }
-    return { label: set.label, sheets: set.sheets.length, text: toDxf(data, layout) };
+    return { label: set.label, sheets: set.sheets.length, text: toDxf(data, layout, { kerf }) };
   });
 }
 
