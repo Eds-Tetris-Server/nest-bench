@@ -2,7 +2,7 @@
   "name": "nest-bench",
   "version": "0.2.0",
   "private": true,
-  "description": "Make nesting jobs in the browser: import parts from DXF and SVG, set up the sheets, nest them with nest-pack, keep what you made.",
+  "description": "Make nesting jobs in the browser: import parts from DXF, SVG, STEP and 3D-print meshes, set up the sheets, nest them with nest-pack, keep what you made.",
   "license": "MIT",
   "type": "module",
   "scripts": {
