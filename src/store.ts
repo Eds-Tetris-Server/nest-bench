@@ -26,6 +26,11 @@ export interface StockSheet {
 }
 
 let opened: Promise<IDBDatabase> | null = null;
+
+/** Said to the page: "blocked" when another tab (an older nest-bench) holds the saved jobs open, so this one can't
+ * open them (it waits, and goes on once that tab is closed); "newer" when a newer nest-bench in another tab needs
+ * them, and this tab let go (it has to be reloaded to save again). */
+export const storeEvents = new EventTarget();
 function db(): Promise<IDBDatabase> {
   opened ??= new Promise((resolve, reject) => {
     const r = indexedDB.open(DB, 3);
@@ -35,8 +40,15 @@ function db(): Promise<IDBDatabase> {
       if (!names.contains(SHEETS)) r.result.createObjectStore(SHEETS, { keyPath: "id" });
       if (!names.contains(FILES)) r.result.createObjectStore(FILES, { keyPath: "hash" });
     };
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
+    r.onblocked = () => storeEvents.dispatchEvent(new Event("blocked"));
+    r.onsuccess = () => {
+      const d = r.result;
+      // a newer version in another tab: let go at once, rather than leave that tab waiting
+      d.onversionchange = () => { d.close(); opened = null; storeEvents.dispatchEvent(new Event("newer")); };
+      storeEvents.dispatchEvent(new Event("open"));
+      resolve(d);
+    };
+    r.onerror = () => { opened = null; reject(r.error); };
   });
   return opened;
 }

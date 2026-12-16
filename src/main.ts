@@ -15,7 +15,7 @@ const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", s
 import { type Job, type JobPart, type Source, type Turn, drawingOf, fromBase64, importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "./job.ts";
 import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
-import { type StockSheet, backup, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, restoreBackup, saveJob, saveSheet } from "./store.ts";
+import { type StockSheet, storeEvents, backup, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, restoreBackup, saveJob, saveSheet } from "./store.ts";
 
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -74,6 +74,19 @@ async function save() {
     $("jobsnote").textContent = `Could not save in this browser: ${(e as Error).message}`;
   }
 }
+
+// another tab in the way of the saved jobs: said where it is seen, instead of saving quietly doing nothing
+const storeNote = el("p", { className: "problem storenote", role: "alert", hidden: true });
+document.querySelector("header")!.append(storeNote);
+storeEvents.addEventListener("blocked", () => {
+  storeNote.textContent = "Another nest-bench tab, an older version, is holding the saved jobs: close it, and this one goes on saving.";
+  storeNote.hidden = false;
+});
+storeEvents.addEventListener("open", () => { storeNote.hidden = true; });
+storeEvents.addEventListener("newer", () => {
+  storeNote.textContent = "A newer nest-bench was opened in another tab: reload this one to go on saving.";
+  storeNote.hidden = false;
+});
 
 // ---------------------------------------------------------------- files in
 
