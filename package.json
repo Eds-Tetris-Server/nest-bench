@@ -1,6 +1,6 @@
 {
   "name": "nest-bench",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Make nesting jobs in the browser: import parts from DXF and SVG, set up the sheets, nest them with nest-pack, keep what you made.",
   "license": "MIT",
@@ -17,7 +17,7 @@
     "@noble/hashes": "2.0.1",
     "clipper-lib": "6.4.2",
     "fflate": "0.8.4",
-    "nest-pack": "github:ItsJupiter21/nest-pack#v0.9.2"
+    "nest-pack": "github:ItsJupiter21/nest-pack#v0.9.3"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
