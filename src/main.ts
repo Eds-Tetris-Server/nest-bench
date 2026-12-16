@@ -848,6 +848,7 @@ function showBest() {
   $("nest3mf").hidden = typeof printJob() === "string";
   $("neststep").hidden = $("neststockl").hidden = typeof stepJob() === "string";
   $("nestcutl").hidden = !((job.kerf ?? 0) > 0);
+  $("nestonshape").hidden = !onshapeExport();
   $<HTMLButtonElement>("neststep").disabled = !!check.problems.length;
   $<HTMLButtonElement>("nest3mf").disabled = !!check.problems.length;
   const selected = cutSheet.value;
@@ -1142,6 +1143,7 @@ function showSaved() {
   data = null; best = null; ended = ""; sheetNames = [];
   showCard(false);
   $("cutsaid").textContent = "";
+  $("nestonshape").hidden = true;
   if (!job.result) return;
   if (resultKey() !== job.result.madeFor) return;
   const parsed = parseExport(nestGroups(job, parts).length ? joinedExport(job, parts, job.result.names ?? []) : toExport(job, parts));
@@ -1564,15 +1566,63 @@ $<HTMLInputElement>("backupfile").addEventListener("change", async (e) => {
   try { await restore(new Uint8Array(await f.arrayBuffer())); } catch (err) { $("jobsnote").textContent = (err as Error).message; }
 });
 
-// ---------------------------------------------------------------- start: the last job, or a new one
+// ---------------------------------------------------------------- Onshape: Nest's External tab
+
+// Its Link opens this page with #nest=<export>: a new job of those parts, nested at once; Copy layout for Onshape gives
+// the layout to paste back into its Layout box. The address then goes back to the plain page, so a reload or a bookmark
+// doesn't carry the parts.
+function exportInAddress(): string | null {
+  if (!location.hash.startsWith("#nest=")) return null;
+  let text = location.hash.slice("#nest=".length);
+  history.replaceState(null, "", location.pathname + location.search);
+  try { text = decodeURIComponent(text); } catch { /* not encoded right: the review says what is wrong */ }
+  return text;
+}
+async function openFromOnshape(text: string) {
+  clearTimeout(saveTimer);
+  if (job.sources.length) await save();
+  job = freshJob();
+  // (as Nest lays them out: one run of sheets whatever the materials, and no workholding unless asked for)
+  job.byMaterial = false;
+  job.holdings = [];
+  job.name = `From Onshape, ${new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
+  load();
+  await addFiles([new File([text], "Onshape export.json", { type: "application/json" })]);
+  if (parts.length) { selectPane("layout"); startRun(); }
+}
+addEventListener("hashchange", () => { const text = exportInAddress(); if (text) void openFromOnshape(text); });
+
+/** The export a job was made from, when it is only that (from Onshape: its layout can go back), parsed. */
+function onshapeExport(): ExportData | null {
+  if (job.sources.length !== 1 || job.sources[0].kind !== "json") return null;
+  return parseExport(job.sources[0].text).data ?? null;
+}
+$("nestonshape").addEventListener("click", async () => {
+  const e = onshapeExport();
+  if (!e || !best) return;
+  // (checked against the export as Onshape has it: a part renamed or the sheet changed here would not go back)
+  const check = checkLayout(e, best.layout);
+  if (check.problems.length) { $("nestsaid").textContent = `Onshape can't take this layout: ${check.problems[0]}`; return; }
+  const text = JSON.stringify(best.layout);
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch { /* no clipboard: shown to copy by hand */ }
+  if (copied) { $("nestsaid").textContent = "Copied. Paste it into Layout in Nest's External tab."; return; }
+  const box = el("textarea", { readOnly: true, value: text, rows: 3, className: "copybox" });
+  $("nestsaid").replaceChildren("Copy this (Ctrl+C) and paste it into Layout in Nest's External tab: ", box);
+  box.select();
+});
+
+// ---------------------------------------------------------------- start: the last job, or a new one; or Onshape's
 
 (async () => {
+  const fromOnshape = exportInAddress();
   try {
     const jobs = await listJobs();
     if (jobs.length) job = (await loadJob(jobs[0].id)) ?? job;
   } catch { /* a new job */ }
   load();
   void rereadPlates();
+  if (fromOnshape) await openFromOnshape(fromOnshape);
 })();
 
 export type { Kind };

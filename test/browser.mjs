@@ -318,6 +318,33 @@ try {
   assert.equal(await ev(`document.getElementById("skerfl").hidden`), true);
   await click("#demohide");
   assert.equal(await ev(`document.getElementById("demotips").hidden`), true);
+  // Onshape: Nest's External tab's Link opens a job of its export, nested at once; the layout goes back to paste
+  const onshape = { format: "nest-layout 4", units: "mm", settings: { sheet: { width: 400, height: 300, margin: 5 }, distance: 4, partsInHoles: false },
+    parts: [{ id: "Plate, Alu, Bracket", copies: 3, w: 80, h: 50, up: "any", check: "b1", outline: [0, 0, 0, 80, 0, 0, 80, 50, 0, 0, 50, 0], holes: [[20, 25, 1, 40, 25, 1]] },
+      { id: "Gusset", copies: 2, w: 60, h: 60, up: "fixed", check: "g1", outline: [0, 0, 0, 60, 0, 0, 0, 60, 0] }] };
+  await send("Page.navigate", { url: url + "#nest=" + encodeURIComponent(JSON.stringify(onshape)) });
+  await sleep(3000);
+  assert.match(await ev(`document.getElementById("jobname").value`), /^From Onshape, /);
+  assert.equal(await ev(`location.hash`), "", "the parts leave the address");
+  assert.equal(await text("partsum"), "2 parts, 5 copies to nest.");
+  assert.equal(await ev(`document.getElementById("sw").value`), "400");
+  await sleep(4000);
+  await click("#neststop");
+  await sleep(500);
+  assert.match(await text("nesthead"), /^All 5 copies on 1 sheet/);
+  assert.equal(await ev(`document.getElementById("nestonshape").hidden`), false);
+  await ev(`navigator.clipboard.writeText = () => Promise.reject(new Error("no"))`);
+  await click("#nestonshape");
+  await sleep(300);
+  const toOnshape = JSON.parse(await ev(`document.querySelector("#nestsaid textarea").value`));
+  assert.equal(toOnshape.placements.length, 5);
+  assert.deepEqual(toOnshape.settings.sheet, onshape.settings.sheet);
+  const { parseExport, checkLayout } = await import("nest-pack");
+  assert.deepEqual(checkLayout(parseExport(JSON.stringify(onshape)).data, toOnshape).problems, []);
+  // a job of files is no Onshape job
+  await click("#newjob");
+  await sleep(500);
+  assert.equal(await ev(`document.getElementById("nestonshape").hidden`), true);
   assert.deepEqual(errors, []);
   console.log("browser test: passed");
 } finally {
