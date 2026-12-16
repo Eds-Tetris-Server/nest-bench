@@ -248,11 +248,13 @@ export function pieceLength(p: Piece): number {
     const { r } = arcCentre(p.a, p.b, p.bulge);
     return r * Math.abs(4 * Math.atan(p.bulge));
   }
-  const s = pieceSamples(p, 4);
+  // chords at n and 2n points, extrapolated (Richardson: the chords' error goes as 1/n²)
+  const s = pieceSamples(p, 1);
   s.push(p.b);
-  let l = 0;
-  for (let i = 1; i < s.length; i++) l += dist(s[i - 1], s[i]);
-  return l;
+  let fine = 0, coarse = 0;
+  for (let i = 1; i < s.length; i++) fine += dist(s[i - 1], s[i]);
+  for (let i = 2; i < s.length; i += 2) coarse += dist(s[i - 2], s[i]);
+  return s.length % 2 ? (4 * fine - coarse) / 3 : fine;
 }
 
 /** The signed area a loop of pieces encloses (counterclockwise positive): exact for lines and arcs. */
@@ -260,9 +262,13 @@ export function loopArea(pieces: Piece[]): number {
   let a = 0;
   for (const p of pieces) {
     if (p.kind === "spline") {
-      const s = pieceSamples(p, 8);
+      // the chords' area at n and 2n points, extrapolated (Richardson), as for the length
+      const s = pieceSamples(p, 1);
       s.push(p.b);
-      for (let i = 1; i < s.length; i++) a += s[i - 1].x * s[i].y - s[i].x * s[i - 1].y;
+      let fine = 0, coarse = 0;
+      for (let i = 1; i < s.length; i++) fine += s[i - 1].x * s[i].y - s[i].x * s[i - 1].y;
+      for (let i = 2; i < s.length; i += 2) coarse += s[i - 2].x * s[i].y - s[i].x * s[i - 2].y;
+      a += s.length % 2 ? (4 * fine - coarse) / 3 : fine;
       continue;
     }
     a += p.a.x * p.b.y - p.b.x * p.a.y;

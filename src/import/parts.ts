@@ -42,16 +42,48 @@ export interface Shape {
   up?: "any" | "fixed";
 }
 
+/** The loop as points, for telling what lies inside what and for the moments: a quarter of pieceSamples' density
+ * (8 points per spline span and degree, an arc's every 4°) is plenty for both, and big layouts have many curves. */
 function polygon(pieces: Piece[]): Pt[] {
   const out: Pt[] = [];
-  for (const p of pieces) out.push(...pieceSamples(p));
+  for (const p of pieces) out.push(...pieceSamples(p, 0.25));
   return out;
+}
+
+/** A polygon's edges sorted into horizontal bands, so a point test looks only at the edges at its height. */
+interface Banded { y0: number; h: number; bands: number[][] }
+const banded = new WeakMap<Pt[], Banded>();
+function bandsOf(poly: Pt[]): Banded {
+  let b = banded.get(poly);
+  if (!b) {
+    let y0 = Infinity, y1 = -Infinity;
+    for (const p of poly) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    const n = Math.max(1, Math.min(256, Math.floor(poly.length / 8))), h = (y1 - y0) / n || 1;
+    const bands: number[][] = Array.from({ length: n }, () => []);
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const lo = Math.max(0, Math.floor((Math.min(poly[i].y, poly[j].y) - y0) / h)), hi = Math.min(n - 1, Math.floor((Math.max(poly[i].y, poly[j].y) - y0) / h));
+      for (let k = lo; k <= hi; k++) bands[k].push(i);
+    }
+    b = { y0, h, bands };
+    banded.set(poly, b);
+  }
+  return b;
 }
 
 function inside(p: Pt, poly: Pt[]): boolean {
   let c = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i], b = poly[j];
+  if (poly.length < 64) {
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i], b = poly[j];
+      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  }
+  const { y0, h, bands } = bandsOf(poly);
+  const k = Math.floor((p.y - y0) / h);
+  if (k < 0 || k >= bands.length) return false;
+  for (const i of bands[k]) {
+    const a = poly[i], b = poly[(i + poly.length - 1) % poly.length];
     if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
   }
   return c;
@@ -59,7 +91,10 @@ function inside(p: Pt, poly: Pt[]): boolean {
 
 /** Whether loop a lies inside loop b: most of a's points are (a point on b's edge, where they touch, can go either way). */
 function within(a: ShapeLoop, b: ShapeLoop): boolean {
-  if (Math.abs(a.area) >= Math.abs(b.area) || !overlap(a.box, b.box)) return false;
+  if (Math.abs(a.area) >= Math.abs(b.area)) return false;
+  // (inside needs its box inside the other's, give or take where they touch)
+  const e = 1e-6 * Math.max(b.box.x1 - b.box.x0, b.box.y1 - b.box.y0, 1);
+  if (a.box.x0 < b.box.x0 - e || a.box.y0 < b.box.y0 - e || a.box.x1 > b.box.x1 + e || a.box.y1 > b.box.y1 + e) return false;
   const step = Math.max(1, Math.floor(a.poly.length / 15));
   let yes = 0, all = 0;
   for (let i = 0; i < a.poly.length; i += step) { all++; if (inside(a.poly[i], b.poly)) yes++; }
@@ -132,10 +167,23 @@ export function shapes(contours: { pieces: Piece[]; layers: string[]; blocks?: s
   }
   // biggest first, so a loop's parent (the smallest loop around it) is already placed when it comes
   loops.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
+  // a grid over the drawing: each cell lists the loops whose box covers it, in order (so bigger ones first)
+  let gx0 = Infinity, gy0 = Infinity, gx1 = -Infinity, gy1 = -Infinity;
+  for (const l of loops) { gx0 = Math.min(gx0, l.box.x0); gy0 = Math.min(gy0, l.box.y0); gx1 = Math.max(gx1, l.box.x1); gy1 = Math.max(gy1, l.box.y1); }
+  const G = Math.max(1, Math.min(128, Math.ceil(Math.sqrt(loops.length)))), cw = (gx1 - gx0) / G || 1, ch = (gy1 - gy0) / G || 1;
+  const cells: number[][] = Array.from({ length: G * G }, () => []);
+  const span = (b: ShapeLoop["box"]) => [
+    Math.max(0, Math.min(G - 1, Math.floor((b.x0 - gx0) / cw))), Math.max(0, Math.min(G - 1, Math.floor((b.y0 - gy0) / ch))),
+    Math.max(0, Math.min(G - 1, Math.floor((b.x1 - gx0) / cw))), Math.max(0, Math.min(G - 1, Math.floor((b.y1 - gy0) / ch))),
+  ];
   const parent: number[] = [], isOutline: boolean[] = [];
   loops.forEach((l, i) => {
     let best = -1;
-    for (let j = i - 1; j >= 0; j--) if (within(l, loops[j])) { best = j; break; }
+    // a loop around this one covers the cell its box's corner is in: the latest such (the smallest) that holds it
+    const [cx, cy] = span(l.box), cell = cells[cy * G + cx];
+    for (let k = cell.length - 1; k >= 0; k--) if (within(l, loops[cell[k]])) { best = cell[k]; break; }
+    const [x0, y0, x1, y1] = span(l.box);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells[y * G + x].push(i);
     parent.push(best);
     isOutline.push(l.role ? l.role === "outline" : best < 0 || !isOutline[best]);
   });
@@ -144,7 +192,10 @@ export function shapes(contours: { pieces: Piece[]; layers: string[]; blocks?: s
   // Loops that cross each other: neither inside the other, but some points of one inside it.
   let crossing = 0;
   for (let i = 0; i < loops.length; i++) {
-    for (let j = 0; j < i; j++) {
+    const near = new Set<number>();
+    const [x0, y0, x1, y1] = span(loops[i].box);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) for (const j of cells[y * G + x]) { if (j >= i) break; near.add(j); }
+    for (const j of near) {
       if (!overlap(loops[i].box, loops[j].box)) continue;
       let anc = parent[i];
       while (anc >= 0 && anc !== j) anc = parent[anc];
@@ -156,11 +207,13 @@ export function shapes(contours: { pieces: Piece[]; layers: string[]; blocks?: s
     }
   }
 
+  const holesOf = new Map<number, number[]>();
+  owner.forEach((o, j) => { if (o >= 0 && !isOutline[j]) { const l = holesOf.get(o); if (l) l.push(j); else holesOf.set(o, [j]); } });
   const out: Shape[] = [];
   loops.forEach((l, i) => {
     if (!isOutline[i]) return;
     const outline = l.area > 0 ? l.pieces : reverseLoop(l.pieces);
-    const holeLoops = loops.filter((_, j) => !isOutline[j] && owner[j] === i);
+    const holeLoops = (holesOf.get(i) ?? []).map((j) => loops[j]);
     const holes = holeLoops.map((h) => (h.area < 0 ? h.pieces : reverseLoop(h.pieces)));
     const box = boxOf(outline);
     const move = translate(-box.x0, -box.y0);
