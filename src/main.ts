@@ -813,7 +813,7 @@ function showBest() {
   list.hidden = !list.children.length;
   for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = !!check.problems.length;
   $("nest3mf").hidden = typeof printJob() === "string";
-  $("neststep").hidden = typeof stepJob() === "string";
+  $("neststep").hidden = $("neststockl").hidden = typeof stepJob() === "string";
   $<HTMLButtonElement>("neststep").disabled = !!check.problems.length;
   $<HTMLButtonElement>("nest3mf").disabled = !!check.problems.length;
   const selected = cutSheet.value;
@@ -969,6 +969,12 @@ $("nestdxf").addEventListener("click", () => {
  * The nested job as a STEP assembly, when a part comes from a STEP: each sheet its stock and its parts placed as the
  * layout says (a STEP's plate as its own solid, a drawn part stood up to the plates' thickness), else why not.
  */
+/** Whether the STEP has each sheet's stock (kept in this browser). */
+const STOCK_KEY = "nest-bench step stock";
+const withStock = () => $<HTMLInputElement>("neststock").checked;
+$<HTMLInputElement>("neststock").checked = localStorage.getItem(STOCK_KEY) !== "no";
+$<HTMLInputElement>("neststock").addEventListener("change", () => localStorage.setItem(STOCK_KEY, withStock() ? "yes" : "no"));
+
 function stepJob(): StepWrite | string {
   if (!data || !best) return "Nothing nested yet.";
   const used = parts.filter((p) => !p.edit.removed && p.part.copies > 0);
@@ -1003,14 +1009,15 @@ function stepJob(): StepWrite | string {
       const f = fileOf.get(src)!, st = member.step;
       i = product(`${src.id}:${st.body}`, () => ({ name: p.part.id, file: f, body: st.body, flat: st.flat }));
     } else {
-      i = product(`drawn:${p.part.id}`, () => ({ name: p.part.id, outline: p.part.outline, holes: p.part.holes ?? [], t: pt }));
+      const colour = p.material?.colour ?? p.colour;
+      i = product(`drawn:${p.part.id}`, () => ({ name: p.part.id, outline: p.part.outline, holes: p.part.holes ?? [], t: pt, ...(colour ? { colour } : {}) }));
     }
     const m = placeMatrix(pl, p.part.w, pt);
     const sheet = sheets[pl.sheet ?? 0];
     if (!sheet) continue;
     sheet.placed.push({ product: i, name: `${p.part.id} ${(pl.copy ?? 0) + 1}`, m });
-    // each sheet's stock as thick as its parts (a job split by thickness has sheets of several)
-    sheet.t = Math.max(sheet.t, pt);
+    // each sheet's stock as thick as its parts (a job split by thickness has sheets of several); none when left out
+    if (withStock()) sheet.t = Math.max(sheet.t, pt);
   }
   return { name: job.name || "nested", products, files, sheets };
 }
@@ -1029,7 +1036,7 @@ $("neststep").addEventListener("click", async () => {
       files.push({ name: `${splitName(fileBase(), set.label)} nested.step`, bytes: await writeStep(one) });
     }
     downloadFiles(files, "model/step", `${fileBase()} ${plural(files.length, "STEP", "STEPs")}.zip`);
-    $("nestsaid").textContent = `${files.length > 1 ? `${files.length} STEPs saved (a zip)` : "STEP saved"}: ${plural(sj.sheets.length, "sheet")}, each an assembly of its stock and its parts, in mm.`;
+    $("nestsaid").textContent = `${files.length > 1 ? `${files.length} STEPs saved (a zip)` : "STEP saved"}: ${plural(sj.sheets.length, "sheet")}, each an assembly of ${withStock() ? "its stock and " : ""}its parts, in mm.`;
   } catch (e) { $("nestsaid").textContent = `The STEP couldn't be written: ${(e as Error).message}`; } finally { button.disabled = false; }
 });
 /** The job's parts as one 3MF's bodies, when they all are (a 3MF's prints can go back into it), else why not. */

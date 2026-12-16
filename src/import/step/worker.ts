@@ -75,7 +75,7 @@ async function write(job: StepWrite): Promise<Uint8Array> {
     try { answer(m, m._nb_load(p, bytes.length)); } finally { m._free(p); }
     job.products.forEach((d, i) => { if ("file" in d && d.file === f) add(i, call({ op: "product", s: d.body, m: d.flat })); });
   });
-  job.products.forEach((d, i) => { if (!("file" in d)) add(i, call({ op: "extrude", outline: d.outline, holes: d.holes, t: d.t })); });
+  job.products.forEach((d, i) => { if (!("file" in d)) add(i, call({ op: "extrude", outline: d.outline, holes: d.holes, t: d.t, ...(d.colour ? { colour: d.colour } : {}) })); });
   const sheets = job.sheets.map((s) => ({ ...s, placed: s.placed.map((x) => ({ ...x, product: index[x.product] })) }));
   const t = text(m, JSON.stringify({ name: job.name, products: names, sheets }));
   try { answer(m, m._nb_write(t)); } finally { m._free(t); }

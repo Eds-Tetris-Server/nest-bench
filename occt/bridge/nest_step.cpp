@@ -157,6 +157,7 @@ void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(m
 
 struct Kept {
   TopoDS_Shape shape;
+  std::string colour;                        // the body's in the file (#rrggbb), or ""
   TopTools_IndexedMapOfShape faces, edges;   // in TopExp::MapShapes order, as local-featurescript numbers them
   bool mapped = false;
 };
@@ -263,7 +264,7 @@ std::string load(const char* bytes, size_t length) {
   for (Standard_Integer i = 1; i <= roots.Length(); ++i) collect(roots.Value(i), TopLoc_Location(), seen, inSolids, bodies);
   Out o; o.raw("{\"bodies\":[");
   for (size_t i = 0; i < bodies.size(); ++i) {
-    Kept k; k.shape = bodies[i].shape; kept.push_back(k);
+    Kept k; k.shape = bodies[i].shape; k.colour = bodies[i].colour; kept.push_back(k);
     o.raw(i ? "," : "").raw("{\"name\":").text(bodies[i].name).raw(",\"solid\":").raw(bodies[i].solid ? "true" : "false");
     if (!bodies[i].colour.empty()) o.raw(",\"colour\":").text(bodies[i].colour);
     o.raw("}");
@@ -760,7 +761,7 @@ std::string cut(const Json& q) {
 
 // The parts to write, each once, in the part's own frame: kept apart from the file's bodies (a new file clears those).
 // Each with its move into the part's frame, kept apart from the shape: XCAF names a located shape's copy, not it.
-struct Product { TopoDS_Shape shape; gp_Trsf frame; };
+struct Product { TopoDS_Shape shape; gp_Trsf frame; std::string colour; };
 std::vector<Product> products;
 std::string written;
 
@@ -776,7 +777,7 @@ gp_Trsf trsfOf(const Json& m) {
 // A body of the file moved into the part's frame, as a product.
 std::string product(const Json& q) {
   Kept& k = shapeOf(q);
-  products.push_back({k.shape.Located(TopLoc_Location()), trsfOf(q["m"]) * k.shape.Location().Transformation()});
+  products.push_back({k.shape.Located(TopLoc_Location()), trsfOf(q["m"]) * k.shape.Location().Transformation(), k.colour});
   Out o; o.raw("{\"product\":").num((double)products.size() - 1).raw("}"); return o.s.str();
 }
 
@@ -833,7 +834,7 @@ std::string extrude(const Json& q) {
   require(face.IsDone(), "the outline can't be made a face");
   ShapeFix_Shape fix(face.Face());
   fix.Perform();
-  products.push_back({BRepPrimAPI_MakePrism(fix.Shape(), gp_Vec(0, 0, q["t"].num)).Shape(), gp_Trsf()});
+  products.push_back({BRepPrimAPI_MakePrism(fix.Shape(), gp_Vec(0, 0, q["t"].num)).Shape(), gp_Trsf(), q.has("colour") ? q["colour"].str : std::string()});
   Out o; o.raw("{\"product\":").num((double)products.size() - 1).raw("}"); return o.s.str();
 }
 
@@ -843,12 +844,19 @@ std::string writeJob(const Json& q) {
   Interface_Static::SetCVal("xstep.cascade.unit", "MM");
   Handle(TDocStd_Document) doc = new TDocStd_Document("XmlXCAF");
   const auto tool = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+  const auto paint = XCAFDoc_DocumentTool::ColorTool(doc->Main());
   const auto named = [](const TDF_Label& l, const std::string& name) { TDataStd_Name::Set(l, TCollection_ExtendedString(name.c_str(), true)); };
   std::vector<TDF_Label> labels(products.size());
   const auto& names = q["products"].arr;
   for (size_t i = 0; i < products.size(); ++i) {
     labels[i] = tool->AddShape(products[i].shape, false);
     named(labels[i], i < names.size() ? names[i].str : "part");
+    // its colour as the file gave it (the reader's sRGB)
+    const std::string& c = products[i].colour;
+    if (c.size() == 7 && c[0] == '#') {
+      const auto h = [&](int k) { return std::strtol(c.substr(k, 2).c_str(), nullptr, 16) / 255.0; };
+      paint->SetColor(labels[i], Quantity_Color(h(1), h(3), h(5), Quantity_TOC_sRGB), XCAFDoc_ColorSurf);
+    }
   }
   const TDF_Label job = tool->NewShape();
   named(job, q["name"].str.empty() ? std::string("nested") : q["name"].str);
@@ -857,8 +865,8 @@ std::string writeJob(const Json& q) {
     named(assembly, sheet["name"].str);
     const double w = sheet["w"].num, h = sheet["h"].num, t = sheet["t"].num;
     if (w > 0 && h > 0 && t > 0) {
-      // the sheet under the parts: its top at z = 0
-      const TDF_Label body = tool->AddShape(BRepPrimAPI_MakeBox(gp_Pnt(0, 0, -t), w, h, t).Shape(), false);
+      // the sheet the parts are cut from: z 0 to t, as the parts lie (their bottoms at z = 0), so they are in it
+      const TDF_Label body = tool->AddShape(BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), w, h, t).Shape(), false);
       named(body, sheet["name"].str + " stock");
       tool->AddComponent(assembly, body, TopLoc_Location());
     }
@@ -874,7 +882,7 @@ std::string writeJob(const Json& q) {
   tool->UpdateAssemblies();
   STEPCAFControl_Writer writer;
   writer.SetNameMode(true);
-  writer.SetColorMode(false);
+  writer.SetColorMode(true);
   require(writer.Transfer(doc, STEPControl_AsIs), "The parts can't be written as STEP.");
   std::ostringstream out;
   require(writer.WriteStream(out) == IFSelect_RetDone, "The STEP file can't be written.");

@@ -23,7 +23,7 @@ export interface Plate {
 
 /** A job to write as STEP: its products (each once), and per sheet the copies placed (3 x 4, rows x, y, z, mm). */
 export interface StepWrite {
-  products: ({ name: string; file: number; body: number; flat: number[] } | { name: string; outline: unknown[]; holes: unknown[][]; t: number })[];
+  products: ({ name: string; file: number; body: number; flat: number[] } | { name: string; outline: unknown[]; holes: unknown[][]; t: number; colour?: string })[];
   /** The STEP files the products come from, by number. */
   files: Uint8Array[];
   sheets: { name: string; w: number; h: number; t: number; at: number[]; placed: { product: number; name: string; m: number[] }[] }[];

@@ -103,7 +103,7 @@ try {
   await sleep(500);
   const [file] = readdirSync(downloads);
   assert.match(file, /nested\.step$/);
-  // read back: the sheet's stock and the three plates, lying on it
+  // read back: the sheet's stock and the three plates, in it
   // @ts-ignore
   const m = await (await import("../public/occt/nest-step.mjs")).default();
   const bytes = readFileSync(join(downloads, file));
@@ -114,10 +114,24 @@ try {
     const t = JSON.stringify({ op: "box", s, o: [0, 0, 0], x: [1, 0, 0], z: [0, 0, 1] }), n = m.lengthBytesUTF8(t) + 1, q2 = m._malloc(n);
     m.stringToUTF8(t, q2, n);
     const box = JSON.parse(m.UTF8ToString(m._nb_call(q2)));
-    if (back.bodies[s].name.endsWith("stock")) { assert.ok(Math.abs(box.max[2]) < 1e-6 && Math.abs(box.min[2] + 6) < 1e-6, JSON.stringify(box)); continue; }
+    if (back.bodies[s].name.endsWith("stock")) { assert.ok(Math.abs(box.min[2]) < 1e-6 && Math.abs(box.max[2] - 6) < 1e-6, JSON.stringify(box)); continue; }
     assert.ok(Math.abs(box.min[2]) < 1e-6 && Math.abs(box.max[2] - 6) < 1e-6, `${back.bodies[s].name} lies on the sheet: ${JSON.stringify(box)}`);
     assert.ok(box.min[0] >= -1e-6 && box.min[1] >= -1e-6 && box.max[0] <= 1000 + 1e-6 && box.max[1] <= 600 + 1e-6, `${back.bodies[s].name} is on the sheet: ${JSON.stringify(box)}`);
   }
+  // Stock unticked: the parts alone
+  await ev('document.querySelector("#neststock").click()');
+  for (const f of readdirSync(downloads)) rmSync(join(downloads, f));
+  await ev('document.querySelector("#neststep").click()');
+  assert.match(await until(() => text("nestsaid"), (s) => /^STEP saved|couldn't/.test(s)), /each an assembly of its parts/);
+  await sleep(500);
+  {
+    const b2 = readFileSync(join(downloads, readdirSync(downloads)[0]));
+    const p2 = m._malloc(b2.length); m.HEAPU8.set(b2, p2);
+    assert.deepEqual(JSON.parse(m.UTF8ToString(m._nb_load(p2, b2.length))).bodies.map((b) => b.name).sort(), ["bracket", "bracket", "strip"]);
+  }
+  await ev('document.querySelector("#neststock").click()');
+  assert.equal(await ev("localStorage.getItem('nest-bench step stock')"), "yes");
+
   // one file per sheet: a small sheet takes the plates on several sheets, the STEP comes as a zip of one per sheet
   await ev(`(() => { for (const [id, v] of [["sw", "150"], ["sh", "100"]]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event("input")); i.dispatchEvent(new Event("change")); } })()`);
   await ev('document.querySelector("#nestgo").click()');

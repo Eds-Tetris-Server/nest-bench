@@ -45,8 +45,9 @@ drawn to 5 µm where the entries are cut up differently.
 ## Out: one STEP of the nested job
 
 Download → STEP (shown when a part comes from a STEP): an assembly named for the job, one assembly per sheet (its
-stock under z = 0, then its parts), each part a product placed once per copy: the STEP's own solid moved into its
-frame, or a part drawn in 2D (DXF, SVG) stood up to the plates' thickness. The placement is FORMAT.md's: flip (a half
+stock, z 0 to its thickness, the parts in it, unless Stock is unticked; then its parts), each part a product placed
+once per copy, in its colour from the file: the STEP's own solid moved into its frame, or a part drawn in 2D (DXF,
+SVG) stood up to the plates' thickness. The placement is FORMAT.md's: flip (a half
 turn about the upright line through the part's middle: x → w − x, z → t − z), turn, move; sheets side by side along x.
 
 ## The build

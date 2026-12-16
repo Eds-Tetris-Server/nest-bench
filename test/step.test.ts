@@ -97,6 +97,9 @@ test("a plate placed turned and flipped in a sheet reads back the same", () => {
   // the plate's top is at z = 6 above the sheet moved by 700 in y: (300 - y, x + 50 + 700, 6 - z) for the drawn (x, y, z)
   const box = call({ op: "box", s: 1, o: [0, 0, 0], x: [1, 0, 0], z: [0, 0, 1] });
   near(box.min[0], 220); near(box.max[0], 300); near(box.min[1], 750); near(box.max[1], 870); near(box.min[2], 0); near(box.max[2], 6);
+  // the stock is the sheet the plate is cut from: z 0 to 6, the plate in it
+  const stock = call({ op: "box", s: 0, o: [0, 0, 0], x: [1, 0, 0], z: [0, 0, 1] });
+  near(stock.min[2], 0); near(stock.max[2], 6); near(stock.min[1], 700); near(stock.max[1], 1300);
 });
 
 test("each copy lands where the layout puts it (FORMAT.md's placePoint), from a STEP's own located solids", async () => {
@@ -162,4 +165,16 @@ test("a body's colour in the file is read (for the previews); a body without one
   const coloured = plain.replace(/\nENDSEC;\s*END-ISO-10303-21;\s*$/, `\n${styled}\nENDSEC;\nEND-ISO-10303-21;\n`);
   assert.notEqual(coloured, plain);
   assert.equal(load(new TextEncoder().encode(coloured)).bodies[0].colour, "#8ebf2b");
+});
+
+test("colours go out with the parts: a STEP body's, read back, and a drawn part's", () => {
+  call({ op: "clearProducts" });
+  call({ op: "extrude", outline, holes: [], t: 6, colour: "#8ebf2b" });
+  const once = load(write({ name: "test", products: ["green"], sheets: [{ name: "Sheet 1", w: 0, h: 0, t: 0, at: I, placed: [{ product: 0, name: "green 1", m: I }] }] }));
+  assert.equal(once.bodies[0].colour, "#8ebf2b");
+  // read, then written again from the file's body: the colour carries over
+  call({ op: "clearProducts" });
+  call({ op: "product", s: 0, m: I });
+  const twice = load(write({ name: "test", products: ["green"], sheets: [{ name: "Sheet 1", w: 0, h: 0, t: 0, at: I, placed: [{ product: 0, name: "green 1", m: I }] }] }));
+  assert.equal(twice.bodies[0].colour, "#8ebf2b");
 });
