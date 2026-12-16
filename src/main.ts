@@ -304,10 +304,27 @@ function previewSvg(r: NonNullable<ReturnType<typeof importOf>>): string {
 
 // ---------------------------------------------------------------- the part list
 
+// Preserve unchanged mesh rows, including their canvas backing stores.
+// Only the current list owns rows, so removing a file releases its controls.
+type MeshRow = { state: string; row: HTMLTableRowElement };
+let meshRows = new Map<number[], MeshRow>();
+
 function renderParts() {
+  const next = new Map<number[], MeshRow>();
   const rows = parts.map((p) => {
     const e = job.edits[p.key] ??= {};
-    const edit = () => { job.edits[p.key] = e; changed(); };
+    const move = p.members?.[0]?.move;
+    const state = move ? JSON.stringify([p.key, p.part.id, p.part.copies, p.part.angles, e.removed]) : "";
+    const previous = move && meshRows.get(move);
+    if (move && previous?.state === state) {
+      next.set(move, previous);
+      return previous.row;
+    }
+    const edit = () => {
+      if (move) meshRows.delete(move); // Refill edited fields with their validated values.
+      job.edits[p.key] = e;
+      changed();
+    };
     const name = el("input", { type: "text", value: p.part.id, spellcheck: false, className: "name" });
     name.addEventListener("change", () => { e.name = name.value; edit(); });
     const copies = el("input", { type: "number", min: "0", step: "1", value: String(p.part.copies), className: "copies" });
@@ -334,6 +351,7 @@ function renderParts() {
         el("label", { className: "check", title: "Keep the face shown in the preview on top" }, top, "This side up"),
         el("label", { className: "check" }, flip, "Allow flip")),
       el("td", {}, el("label", {}, "Turn ", turn)), el("td", {}, remove));
+    if (move) next.set(move, { state, row: tr });
     return tr;
   });
   if ($("nestcard").hidden) {
@@ -342,7 +360,17 @@ function renderParts() {
     $("blank").prepend(el("figcaption", {}, `Sheet 1 · ${mm(width)} × ${mm(height)} mm`));
     $("blank").append(el("p", { className: "small" }, parts.length ? "Choose Nest to arrange the parts." : "Open files or drop them anywhere to begin."));
   }
-  $("partrows").replaceChildren(...rows);
+  meshRows = next;
+  const list = $("partrows");
+  const keep = new Set(rows);
+  for (const child of Array.from(list.children)) {
+    if (!keep.has(child as HTMLTableRowElement)) child.remove();
+  }
+  let cursor = list.firstElementChild;
+  for (const row of rows) {
+    if (row === cursor) cursor = cursor.nextElementSibling;
+    else list.insertBefore(row, cursor);
+  }
   $("partlist").hidden = !parts.length;
   const used = parts.filter((p) => p.part.copies > 0);
   const ts = [...new Set(used.filter((p) => p.part.t !== undefined).map((p) => Math.round(p.part.t! * 100) / 100))].sort((a, b) => a - b);
@@ -702,6 +730,7 @@ async function openJob(id: string) {
 }
 
 function load() {
+  meshRows.clear();
   jobsDialog.close();
   which.value = "";
   cutSheet.replaceChildren();

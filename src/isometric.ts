@@ -1,15 +1,16 @@
 import type { MeshBody } from "./import/mesh.ts";
 import type { Shape } from "./import/parts.ts";
 
-// Share the raster between the review and the list. Editing copies or sheet size
-// should never reproject the mesh. The importer keeps a shape per orientation.
-const cache = new WeakMap<Shape, ImageData>();
+// Selection changes shallow-copy each shape. Its transform stays unique to
+// the body and scale, and is shared by the review and part list.
+const cache = new WeakMap<number[], ImageData>();
 
 export function isometric(shape: Shape, body: MeshBody): HTMLCanvasElement {
-  let image = cache.get(shape);
+  const move = shape.move!;
+  let image = cache.get(move);
   if (!image) {
-    image = render(body.tri, shape.move!);
-    cache.set(shape, image);
+    image = render(body.tri, move);
+    cache.set(move, image);
   }
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = image.width;
