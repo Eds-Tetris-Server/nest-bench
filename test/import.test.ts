@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkLayout, parseExport, partLoops, box } from "nest-pack";
 import type { Part } from "nest-pack";
-import { gather, importDrawing, defaultOptions, readDrawing } from "../src/import/index.ts";
+import { gather, importDrawing, defaultOptions, readDrawing, layerRole } from "../src/import/index.ts";
 import { toPart, type Shape } from "../src/import/parts.ts";
 import { arc, circle, dxf, line, lwpoly } from "./helpers.ts";
 
@@ -195,4 +195,23 @@ test("SVG: a viewBox without a width is taken as px, and says it isn't sure", ()
   const { d, r } = load("d.svg", svgDoc('<rect width="96" height="48"/>', 'viewBox="0 0 200 100"'));
   assert.equal(d.units.mmPerUnit, null);
   near(r.shapes[0].w, 25.4);
+});
+
+test("DXF: a cut layout's layers say what is what: the sheet's edge left out, CUT-OUTSIDE outlines, CUT-INSIDE holes", () => {
+  const rect = (x: number, y: number, w: number, h: number, layer: string) => lwpoly([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true, layer);
+  const text = dxf([
+    rect(0, 0, 300, 600, "SHEET"),
+    rect(10, 10, 100, 50, "CUT-OUTSIDE"), circle(30, 35, 5, "CUT-INSIDE"),
+    // a part inside another part's cut-out: still its own part
+    rect(150, 10, 120, 120, "CUT-OUTSIDE"), rect(160, 20, 100, 100, "CUT-INSIDE"), rect(170, 30, 20, 20, "CUT-OUTSIDE"),
+  ], { insunits: 4 });
+  const d = readDrawing("layout.dxf", text);
+  const o = defaultOptions(d, "dxf");
+  assert.deepEqual(o.layers, ["SHEET", "CUT-OUTSIDE", "CUT-INSIDE"].filter((l) => l !== "SHEET"));
+  const r = importDrawing(d, o);
+  const sizes = r.shapes.map((s) => `${s.w}x${s.h}/${s.holes.length}`).sort();
+  assert.deepEqual(sizes, ["100x50/1", "120x120/1", "20x20/0"]);
+  assert.equal(layerRole("Outer Contour"), "outline");
+  assert.equal(layerRole("inside_cut"), "hole");
+  assert.equal(layerRole("Bracket"), undefined);
 });

@@ -95,25 +95,30 @@ function moments(loops: Pt[][]): { centre: Pt; ixy: number } {
 
 export interface ShapesResult { shapes: Shape[]; tiny: number; crossing: number }
 
-/** Closed contours (mm) into parts. Loops of no area (under 1e-6 mm²) are dropped and counted. */
-export function shapes(contours: { pieces: Piece[]; layers: string[] }[]): ShapesResult {
+/**
+ * Closed contours (mm) into parts. Loops of no area (under 1e-6 mm²) are dropped and counted. A loop is a part's
+ * outline or a hole by how deep it lies (outside, inside one, inside two...), unless its `role` says (from its layer).
+ */
+export function shapes(contours: { pieces: Piece[]; layers: string[]; role?: "outline" | "hole" }[]): ShapesResult {
   let tiny = 0;
-  const loops: (ShapeLoop & { layers: string[] })[] = [];
+  const loops: (ShapeLoop & { layers: string[]; role?: "outline" | "hole" })[] = [];
   for (const c of contours) {
     const area = loopArea(c.pieces);
     if (Math.abs(area) < 1e-6) { tiny++; continue; }
     const poly = polygon(c.pieces);
-    loops.push({ pieces: c.pieces, area, poly, box: polyBox(poly), layers: c.layers });
+    loops.push({ pieces: c.pieces, area, poly, box: polyBox(poly), layers: c.layers, role: c.role });
   }
   // biggest first, so a loop's parent (the smallest loop around it) is already placed when it comes
   loops.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
-  const parent: number[] = [], depth: number[] = [];
+  const parent: number[] = [], isOutline: boolean[] = [];
   loops.forEach((l, i) => {
     let best = -1;
     for (let j = i - 1; j >= 0; j--) if (within(l, loops[j])) { best = j; break; }
     parent.push(best);
-    depth.push(best < 0 ? 0 : depth[best] + 1);
+    isOutline.push(l.role ? l.role === "outline" : best < 0 || !isOutline[best]);
   });
+  // a hole belongs to the nearest outline around it (none: it is dropped)
+  const owner = loops.map((_, i) => { let a = parent[i]; while (a >= 0 && !isOutline[a]) a = parent[a]; return a; });
   // Loops that cross each other: neither inside the other, but some points of one inside it.
   let crossing = 0;
   for (let i = 0; i < loops.length; i++) {
@@ -131,9 +136,9 @@ export function shapes(contours: { pieces: Piece[]; layers: string[] }[]): Shape
 
   const out: Shape[] = [];
   loops.forEach((l, i) => {
-    if (depth[i] % 2) return;
+    if (!isOutline[i]) return;
     const outline = l.area > 0 ? l.pieces : reverseLoop(l.pieces);
-    const holeLoops = loops.filter((_, j) => parent[j] === i);
+    const holeLoops = loops.filter((_, j) => !isOutline[j] && owner[j] === i);
     const holes = holeLoops.map((h) => (h.area < 0 ? h.pieces : reverseLoop(h.pieces)));
     const box = boxOf(outline);
     const move = translate(-box.x0, -box.y0);

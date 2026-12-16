@@ -3,7 +3,10 @@
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import type { ExportData, Frame, Best } from "nest-pack";
 import { loopPieces, piecesPath, thumbnail } from "./draw.ts";
-import { JOIN, type Kind } from "./import/index.ts";
+import { JOIN, type Kind, layerRole } from "./import/index.ts";
+
+/** What a layer's name makes of its contours, said beside it. */
+const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", sheet: ", the sheet's edge" };
 import { type Job, type JobPart, type Source, type Turn, drawingOf, fromBase64, importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "./job.ts";
 import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
@@ -170,7 +173,7 @@ function sourceCard(s: Source): HTMLElement {
       o.layers = drawing!.layers.map((x) => x.name).filter((n) => set.has(n));
       changed();
     });
-    layers.append(el("label", { className: "check" }, box, ` ${l.name} `, el("span", { className: "small", textContent: `(${mesh ? plural(l.pieces, "triangle") : l.pieces}${l.off ? ", off in the file" : ""})` })));
+    layers.append(el("label", { className: "check" }, box, ` ${l.name} `, el("span", { className: "small", textContent: `(${mesh ? plural(l.pieces, "triangle") : l.pieces}${l.off ? ", off in the file" : ""}${mesh ? "" : ROLE[layerRole(l.name) ?? ""] ?? ""})` })));
   }
 
   // joining and closing
