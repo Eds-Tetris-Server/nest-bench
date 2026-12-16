@@ -74,8 +74,9 @@ const store = {
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* not kept */ } },
 };
 
-const valid = (t: JobType) => t && typeof t.id === "string" && typeof t.name === "string" && t.defaults?.sheet?.width > 0 &&
+export const validType = (t: JobType) => !!t && typeof t.id === "string" && typeof t.name === "string" && t.defaults?.sheet?.width > 0 &&
   t.defaults.sheet.height > 0 && t.defaults.sheet.margin >= 0 && t.defaults.distance >= 0;
+const valid = validType;
 
 export function loadTypes(): JobType[] {
   try {
@@ -86,6 +87,27 @@ export function loadTypes(): JobType[] {
 }
 
 export function saveTypes(types: JobType[]) { store.set(TYPES, JSON.stringify(types)); }
+
+/** Job types from a backup into this browser's: each replaces the one with its id, or is added. */
+export function mergeTypes(from: JobType[]): number {
+  const types = loadTypes();
+  for (const t of from) { const i = types.findIndex((x) => x.id === t.id); if (i >= 0) types[i] = t; else types.push(t); }
+  if (from.length) saveTypes(types);
+  return from.length;
+}
+
+/** The page's choices kept in this browser (job types are apart), for a backup; and back. */
+export function pageSettings(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)!;
+      if (k.startsWith("nest-bench ") && k !== TYPES) out[k] = localStorage.getItem(k)!;
+    }
+  } catch { /* none */ }
+  return out;
+}
+export function setPageSettings(s: Record<string, string>) { for (const [k, v] of Object.entries(s)) if (k !== TYPES) store.set(k, v); }
 
 /** The job's type: its own when it has one, else guessed from its files. */
 export function typeOf(job: Job, types = loadTypes()): JobType {

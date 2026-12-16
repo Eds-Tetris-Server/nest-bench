@@ -52,13 +52,17 @@ try {
   assert.equal(await ev(`document.getElementById("jobname").value`), "New job", "New starts a new job");
   await ev(`document.getElementById("manage").click()`); await sleep(800);
   assert.match(await ev(`document.getElementById("joblist").textContent`), /two-plates/, "the first job was saved");
+  // (a job type of one's own goes with the backup: gone from this browser, it comes back with it)
+  await ev(`(() => { const k = "nest-bench job types", t = JSON.parse(localStorage.getItem(k) || "null") || []; localStorage.setItem(k, JSON.stringify([...t.filter((x) => x.id !== "pc"), { id: "pc", name: "CNC, PC sheet", prints: false, defaults: { sheet: { width: 800, height: 600, margin: 5 }, distance: 6, partsInHoles: true } }])); })()`);
   await ev(`document.getElementById("jobbackup").click()`); await sleep(2500);
+  await ev(`localStorage.removeItem("nest-bench job types")`);
   const zip = readdirSync(downloads).find((n) => n.endsWith(".zip"));
   assert.ok(zip, "the backup was downloaded");
   const r = await send("script.evaluate", { expression: `document.getElementById("backupfile")`, target: { context: ctx }, awaitPromise: false, resultOwnership: "root" });
   await send("input.setFiles", { context: ctx, element: { sharedId: r.result.result.sharedId }, files: [join(downloads, zip)] });
   await sleep(3000);
-  assert.match(await ev(`document.getElementById("jobsnote").textContent`), /^1 job and 0 library sheets opened from the backup\.$/);
+  assert.match(await ev(`document.getElementById("jobsnote").textContent`), /^1 job, 0 library sheets, 0 workholdings and \d+ job types? opened from the backup\.$/);
+  assert.ok(await ev(`JSON.parse(localStorage.getItem("nest-bench job types")).some((t) => t.id === "pc" && t.defaults.sheet.width === 800)`), "the job type came back");
   await ev(`document.getElementById("jobs").close(); document.getElementById("newjob").click()`); await sleep(1500);
   const step = join(profile, "plates.step");
   await writeStepFixture(step);

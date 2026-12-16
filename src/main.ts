@@ -1455,11 +1455,12 @@ function load() {
   renderLibrary();
 }
 
-async function restore(bytes: Uint8Array) {
-  const { jobs, sheets } = await restoreBackup(bytes);
+async function restore(bytes: Uint8Array, from = "the backup") {
+  const { jobs, sheets, holdings, types } = await restoreBackup(bytes);
   await renderJobs();
-  renderLibrary();
-  $("jobsnote").textContent = `${plural(jobs, "job")} and ${plural(sheets, "library sheet")} opened from the backup.`;
+  renderSheet();
+  const what = [plural(jobs, "job"), plural(sheets, "library sheet"), plural(holdings, "workholding"), plural(types, "job type")];
+  $("jobsnote").textContent = `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]} opened from ${from}.`;
 }
 
 // ---------------------------------------------------------------- demos: a job each, with its machine and libraries

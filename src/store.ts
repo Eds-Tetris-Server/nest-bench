@@ -7,6 +7,7 @@ import type { Job, Source } from "./job.ts";
 import type { Holding } from "./holding.ts";
 import { fromBase64, toBase64 } from "./job.ts";
 import { type FileData, BACKUP, readBackupFile, writeBackupFile } from "./backup.ts";
+import { loadTypes, mergeTypes, pageSettings, setPageSettings } from "./defaults.ts";
 
 const DB = "nest-bench", JOBS = "jobs", SHEETS = "sheets", FILES = "files", HOLDINGS = "holdings";
 
@@ -182,16 +183,18 @@ export async function backup(): Promise<Uint8Array> {
     if (d !== undefined) files.set(hash, d);
   }
   // jobs saved before files were kept apart carry their text: kept as it is
-  return writeBackupFile(jobs, await listSheets(), files, await listHoldings());
+  return writeBackupFile(jobs, await listSheets(), files, { holdings: await listHoldings(), types: loadTypes(), settings: pageSettings() });
 }
 
-/** Opens a backup file into this browser: its jobs (with their files) and library sheets; how many of each. */
-export async function restoreBackup(bytes: Uint8Array): Promise<{ jobs: number; sheets: number }> {
+/** Opens a backup file into this browser: its jobs (with their files), library sheets, workholding, job types and the
+ * page's choices; how many of each. */
+export async function restoreBackup(bytes: Uint8Array): Promise<{ jobs: number; sheets: number; holdings: number; types: number }> {
   const b = readBackupFile(bytes);
   for (const j of b.jobs) await saveJob(await filled(j, async (h) => b.files.get(h)));
   for (const s of b.sheets) await saveSheet(s);
   for (const h of b.holdings) await saveHolding(h);
-  return { jobs: b.jobs.length, sheets: b.sheets.length };
+  setPageSettings(b.settings);
+  return { jobs: b.jobs.length, sheets: b.sheets.length, holdings: b.holdings.length, types: mergeTypes(b.types) };
 }
 
 export { BACKUP };

@@ -32,3 +32,21 @@ test("backup: the old one-JSON backups still open; anything else is refused with
   assert.throws(() => readBackupFile(strToU8("{}")), /isn't a nest-bench backup/);
   assert.equal(BACKUP, "nest-bench backup 2");
 });
+
+test("backup: the job types, workholding and the page's choices go with the jobs; only the page's own keys come back", async () => {
+  const { BUILT_IN } = await import("../src/defaults.ts");
+  const pc = { id: "pc", name: "CNC, PC sheet", prints: false, defaults: { sheet: { width: 800, height: 600, margin: 5 }, distance: 6 }, holdings: ["clamps"] };
+  const zip = writeBackupFile([], [], new Map(), {
+    holdings: [{ id: "clamps", name: "Clamps", items: [], updated: 1 }],
+    types: [...BUILT_IN, pc as never, { id: "broken" } as never],
+    settings: { "nest-bench files": "sheet", "someone else's": "x" },
+  });
+  const b = readBackupFile(zip);
+  assert.deepEqual(b.types.map((t) => t.id), ["laser", "cnc", "print", "pc"]);
+  assert.equal(b.types[3].defaults.sheet.width, 800);
+  assert.equal(b.holdings[0].name, "Clamps");
+  assert.deepEqual(b.settings, { "nest-bench files": "sheet" });
+  // (a backup from before has none)
+  const old = readBackupFile(writeBackupFile([], [], new Map()));
+  assert.deepEqual([old.types, old.settings], [[], {}]);
+});
