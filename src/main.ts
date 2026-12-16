@@ -580,7 +580,8 @@ const resultKey = () => exportKey(toExport(job, parts)) + (nestGroups(job, parts
 const exportKey = (e: ExportData) => { const t = JSON.stringify(e); let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return `${t.length}:${h.toString(16)}`; };
 
 function createWorker() {
-  return new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  // (the page's version, when the build gave it one: the worker built with this script, not a cached older one)
+  return new Worker(new URL(`./worker.js${new URL(import.meta.url).search}`, import.meta.url), { type: "module" });
 }
 
 function stopRun() {
