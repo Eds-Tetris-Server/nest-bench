@@ -97,7 +97,9 @@ header .inside { padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem
 .warnings { margin: 0 0 .6rem; padding-left: 1.2rem; color: var(--warn); }
 .view { background: var(--back); border-radius: .6rem; padding: .8rem; margin: 0 0 .6rem; }
 .preview svg { display: block; width: 100%; height: auto; max-height: 28rem; }
-.preview .shape { fill: color-mix(in srgb, var(--holes) 18%, transparent); stroke: var(--holes); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.preview .shape { stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.preview .shape[fill], .thumb path[fill] { fill-opacity: .85; stroke: color-mix(in srgb, var(--text) 55%, transparent); }
+.preview .shape:not([fill]) { fill: color-mix(in srgb, var(--holes) 18%, transparent); stroke: var(--holes); }
 .preview .open { fill: none; stroke: var(--bad); stroke-width: 3; vector-effect: non-scaling-stroke; }
 .preview .branch { fill: var(--bad); }
 
@@ -109,7 +111,7 @@ header .inside { padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem
 .partlist td { padding: 0; min-width: 0; }
 .thumbcell { grid-row: 1 / 3; }
 .thumb, .thumbcell canvas { display: block; width: 100%; }
-.thumb path { fill: color-mix(in srgb, var(--holes) 22%, transparent); stroke: var(--holes); stroke-width: 1; }
+.thumb path:not([fill]) { fill: color-mix(in srgb, var(--holes) 22%, transparent); stroke: var(--holes); stroke-width: 1; }
 .partlist td:nth-child(2), .partlist .num { grid-column: 2 / -1; }
 .partlist .name { width: 100%; font-weight: 600; }
 .partlist .num { font-variant-numeric: tabular-nums; color: var(--soft); }
@@ -221,3 +223,6 @@ nav { display: none; }
   .jobname input { width: calc(100% - 2rem); }
   footer { font-size: .7rem; }
 }
+.swatch { display: inline-block; width: .8em; height: .8em; border-radius: .2em; vertical-align: -.05em; background: var(--swatch);
+  border: 1px solid color-mix(in srgb, var(--text) 40%, transparent); }
+.swatch.mixed { background: conic-gradient(#e01b24, #f8e45c, #2daf98, #3584e4, #e01b24); }

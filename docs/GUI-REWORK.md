@@ -18,3 +18,8 @@ An importer can set `Shape.topAssigned` when it has oriented the part with a spe
 the flip permission to use when the assignment is cleared. Job edits override these defaults. Print meshes stay
 fixed. Saved jobs and backups retain the assignment. The nest-layout format carries only the effective `up` value,
 so importing a fixed layout alone leaves “Allow flip” off without assuming a specific face was assigned.
+
+## Next: nested sheets by material
+
+Draw the nested parts in their filament's colour and label each sheet with its material. nest-pack's `svg()` colours
+by part; `job.result.names` has each sheet's material (when nested by material).

@@ -3,14 +3,20 @@ import type { Shape } from "./import/parts.ts";
 
 // Selection changes shallow-copy each shape. Its transform stays unique to
 // the body and scale, and is shared by the review and part list.
-const cache = new WeakMap<number[], ImageData>();
+// Drawn in the body's filament colour, when it has one (cached per colour).
+const cache = new WeakMap<number[], Map<string, ImageData>>();
+const DEFAULT: [number, number, number] = [106, 177, 218];
 
 export function isometric(shape: Shape, body: MeshBody): HTMLCanvasElement {
   const move = shape.move!;
-  let image = cache.get(move);
+  const colour = shape.material?.colour ?? "";
+  let byColour = cache.get(move);
+  if (!byColour) cache.set(move, (byColour = new Map()));
+  let image = byColour.get(colour);
   if (!image) {
-    image = render(body.tri, move);
-    cache.set(move, image);
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(colour);
+    image = render(body.tri, move, m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : DEFAULT);
+    byColour.set(colour, image);
   }
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = image.width;
@@ -22,7 +28,7 @@ export function isometric(shape: Shape, body: MeshBody): HTMLCanvasElement {
 
 // Orthographic camera at (1, -1, 1). Fitting the projected bounds cancels
 // translation and uniform unit scaling, so only the rotation is needed.
-function render(tri: Float64Array, m: number[]): ImageData {
+function render(tri: Float64Array, m: number[], rgb: [number, number, number]): ImageData {
   const size = 240, image = new ImageData(size, size);
   const depth = new Float32Array(size * size).fill(-Infinity);
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
@@ -57,7 +63,9 @@ function render(tri: Float64Array, m: number[]): ImageData {
         const k = y*size+x, z = a.z + u*bz + v*cz;
         if (depth[k] >= z) continue;
         depth[k] = z;
-        image.data.set([106*light, 177*light, 218*light, 255], k*4);
+        // (lit faces lifted a little, so a black filament still shows its shape)
+        const lift = rgb === DEFAULT ? 0 : 90*(light - 0.45);
+        image.data.set([Math.min(255, rgb[0]*light + lift), Math.min(255, rgb[1]*light + lift), Math.min(255, rgb[2]*light + lift), 255], k*4);
       }
     }
   }

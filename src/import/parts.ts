@@ -32,6 +32,8 @@ export interface Shape {
   t?: number;
   /** Its name in the file, when the file gives one (a DXF block it was inserted from). */
   name?: string;
+  /** What it is made of, when the file says (a slicer 3MF's filament): parts of different materials never merge. */
+  material?: Material;
   /** The block it was inserted from: shapes from one block are copies of one part, whichever way each lies. */
   block?: string;
   /** Height, mm (a print's, from a mesh): shown, not nested by. */
@@ -46,6 +48,10 @@ export interface Shape {
 
 /** The loop as points, for telling what lies inside what and for the moments: a quarter of pieceSamples' density
  * (8 points per spline span and degree, an arc's every 4°) is plenty for both, and big layouts have many curves. */
+/** A part's material: its name, and its colour (#rrggbb) and kind (PLA, ...) when known. "mixed" when a print uses
+ * several filaments (it has its own plates: none of them is its colour). */
+export interface Material { name: string; colour?: string; kind?: string }
+
 function polygon(pieces: Piece[]): Pt[] {
   const out: Pt[] = [];
   for (const p of pieces) out.push(...pieceSamples(p, 0.25));
@@ -244,7 +250,8 @@ export function sameShape(a: Shape, b: Shape): boolean {
   return a.holes.length === b.holes.length && near(a.w, b.w, 0.01) && near(a.h, b.h, 0.01) &&
     near(a.area, b.area, 0.01, 1e-5) && near(a.perimeter, b.perimeter, 0.01, 1e-5) &&
     near(a.centre.x, b.centre.x, 0.01) && near(a.centre.y, b.centre.y, 0.01) &&
-    near(a.ixy, b.ixy, 1, 1e-4) && near(a.height ?? 0, b.height ?? 0, 0.01);
+    near(a.ixy, b.ixy, 1, 1e-4) && near(a.height ?? 0, b.height ?? 0, 0.01) &&
+    a.material?.name === b.material?.name;
 }
 
 // ---------------------------------------------------------------- to nest-layout

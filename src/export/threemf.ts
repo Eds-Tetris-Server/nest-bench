@@ -81,7 +81,8 @@ const setAttr = (tag: string, name: string, value: string) =>
  * The 3MF `bytes` with its build arranged as `placements` say: sheet n is plate n + 1. `mmPerUnit` is the file's unit.
  * Copies the layout left out go on a plate after the last, where they were on theirs.
  */
-export function write3mf(bytes: Uint8Array, mmPerUnit: number, parts: PrintPart[], placements: Placement[], bed: Bed): Written {
+/** names: each nested plate's name (its filament, when nested by material); the rest are left unnamed. */
+export function write3mf(bytes: Uint8Array, mmPerUnit: number, parts: PrintPart[], placements: Placement[], bed: Bed, names: string[] = []): Written {
   const files = unzipSync(bytes);
   let rootPath = "3D/3dmodel.model";
   const rels = files["_rels/.rels"];
@@ -202,7 +203,9 @@ export function write3mf(bytes: Uint8Array, mmPerUnit: number, parts: PrintPart[
     for (let n = 0; n < count; n++) {
       const instances = onPlate.filter((x) => x.plate === n).map((x) =>
         `    <model_instance>\n      <metadata key="object_id" value="${x.object}"/>\n      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="${identifyOf.get(x.object) ?? String(identify++)}"/>\n    </model_instance>`);
-      out.push(template.replace(/(<metadata key="plater_id" value=")\d+"/, `$1${n + 1}"`).replace(/\s*<\/plate>$/, `\n${instances.join("\n")}\n  </plate>`));
+      const name = (names[n] ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+      out.push(template.replace(/(<metadata key="plater_id" value=")\d+"/, `$1${n + 1}"`).replace(/(<metadata key="plater_name" value=")"/, `$1${name}"`)
+        .replace(/\s*<\/plate>$/, `\n${instances.join("\n")}\n  </plate>`));
     }
     const first = settings.search(/<plate>/);
     settings = settings.replace(/\s*<plate>[\s\S]*?<\/plate>/g, "");

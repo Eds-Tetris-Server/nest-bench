@@ -177,3 +177,27 @@ test("3MF: build items through transforms and components, units, and the plates 
   assert.equal(g.length, 1);
   valid(r.shapes);
 });
+
+test("3MF: each body's filament from a slicer project; bodies on different filaments are different parts", async () => {
+  const { project } = await import("./helpers.ts");
+  const { newJob, sourceFrom, jobParts, toExport } = await import("../src/job.ts");
+  const d = readDrawing("colours.3mf", project(true));
+  const shapes = importDrawing(d, defaultOptions(d, "3mf")).shapes;
+  assert.deepEqual(shapes.map((s) => s.material), [
+    { name: "Porima PLA Yellow", colour: "#F8E45C", kind: "PLA" },
+    { name: "Generic PETG", colour: "#000000", kind: "PETG" },
+    { name: "mixed: Porima PLA Yellow + Generic PETG" },
+  ]);
+  assert.equal(gather(shapes).length, 3);              // the two bars are alike but not one filament
+  const job = newJob();
+  job.sources.push(sourceFrom("colours.3mf", project(true)));
+  const e = toExport(job, jobParts(job));
+  assert.deepEqual(e.parts.map((p) => [(p as { material?: string }).material, (p as { colour?: string }).colour]),
+    [["Porima PLA Yellow", "#F8E45C"], ["Generic PETG", "#000000"], ["mixed: Porima PLA Yellow + Generic PETG", undefined]]);
+  assert.equal(parseExport(e).error, undefined);       // nest-pack takes the extra fields
+  // without filaments: none, and the bars are one part
+  const plain = readDrawing("plain.3mf", project());
+  const ps = importDrawing(plain, defaultOptions(plain, "3mf")).shapes;
+  assert.equal(ps[0].material, undefined);
+  assert.equal(gather(ps).length, 2);
+});
