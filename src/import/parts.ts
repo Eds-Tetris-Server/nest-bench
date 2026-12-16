@@ -28,6 +28,10 @@ export interface Shape {
   centre: Pt;
   ixy: number;
   layers: string[];
+  /** Thickness, mm (parts from a mesh or a STEP). */
+  t?: number;
+  /** Whether it may be turned over (a mesh's part: only when it is the same either side up). */
+  up?: "any" | "fixed";
 }
 
 function polygon(pieces: Piece[]): Pt[] {
@@ -187,11 +191,12 @@ export function toPart(s: Shape, o: PartOptions): Part {
   const outline = toLoop(s.outline);
   const holes = s.holes.map(toLoop);
   const part: Part = {
-    id: o.id, copies: o.copies, w: r6(s.w), h: r6(s.h), up: o.up,
+    id: o.id, copies: o.copies, w: r6(s.w), h: r6(s.h), up: s.up ?? o.up,
     check: checkText(s, [outline, ...holes]), outline,
   };
   if (holes.length) part.holes = holes;
   if (o.angles) part.angles = o.angles;
-  if (o.t !== undefined) part.t = o.t;
+  const t = o.t ?? s.t;
+  if (t !== undefined) part.t = t;
   return part;
 }

@@ -78,14 +78,16 @@ try {
   writeFileSync(dxf, ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "1", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES",
     "0", "LWPOLYLINE", "8", "0", "90", "4", "70", "1", "10", "0", "20", "0", "10", "4", "20", "0", "42", "0.414214", "10", "5", "20", "1", "10", "0", "20", "1",
     "0", "CIRCLE", "8", "0", "10", "1", "20", "0.5", "40", "0.25", "0", "ENDSEC", "0", "EOF", ""].join("\n"));
-  await upload([join(root, "test/fixtures/brackets.svg"), dxf]);
+  await upload([join(root, "test/fixtures/brackets.svg"), dxf, join(root, "test/fixtures/pocket-plate.stl")]);
   const sum = await text("partsum");
-  assert.equal(sum, "4 parts, 5 copies to nest.", sum);
-  assert.match(await ev(`[...document.querySelectorAll("#partrows .num")].map((t) => t.textContent).join(" | ")`), /127 × 25\.4/);
+  assert.equal(sum, "5 parts, 6 copies to nest.", sum);
+  const sizes = await ev(`[...document.querySelectorAll("#partrows .num")].map((t) => t.textContent).join(" | ")`);
+  assert.match(sizes, /127 × 25\.4/);
+  assert.match(sizes, /50 × 30 × 3/);
   await shot("1-import");
 
   const head = await nest(6);
-  assert.match(head, /^All 5 copies on 1 sheet/, head);
+  assert.match(head, /^All 6 copies on 1 sheet/, head);
   await click("#cutsave");
   await sleep(500);
   assert.match(await text("cutsaid"), /^Saved ".*": \d+% of it left\.$/);

@@ -18,7 +18,7 @@
     <div class="inside">
       <div>
         <h1>nest-bench</h1>
-        <p>Nesting jobs in your browser: parts from DXF and SVG, onto sheets</p>
+        <p>Nesting jobs in your browser: parts from DXF, SVG and meshes, onto sheets</p>
       </div>
       <label class="jobname">Job <input id="jobname" type="text" spellcheck="false" autocomplete="off"></label>
     </div>
@@ -28,15 +28,15 @@
     <section id="parts" aria-labelledby="partshead">
       <h2 id="partshead">Parts</h2>
       <div id="drop" class="drop">
-        <p>Drop DXF or SVG files here, or a nest-layout export (.json).</p>
+        <p>Drop DXF, SVG, STL, OBJ or 3MF files here, or a nest-layout export (.json).</p>
         <button type="button" class="button" id="openfiles">Open files…</button>
-        <input type="file" id="files" multiple accept=".dxf,.svg,.json,image/svg+xml,application/json" hidden>
+        <input type="file" id="files" multiple accept=".dxf,.svg,.stl,.obj,.3mf,.json,image/svg+xml,application/json" hidden>
       </div>
       <p class="problem" id="importproblem" role="alert" hidden></p>
       <div id="sources"></div>
       <table class="partlist" id="partlist" hidden>
         <thead>
-          <tr><th></th><th>Part</th><th>Size, mm</th><th>Copies</th><th>Turn over</th><th>Turn</th><th></th></tr>
+          <tr><th></th><th>Part</th><th>Size (× thickness), mm</th><th>Copies</th><th>Turn over</th><th>Turn</th><th></th></tr>
         </thead>
         <tbody id="partrows"></tbody>
       </table>

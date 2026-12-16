@@ -13,6 +13,8 @@ export interface Units { label: string; mmPerUnit: number | null; from: string }
 
 export interface Drawing {
   drawn: Drawn[];
+  /** A mesh's bodies (STL, OBJ, 3MF): then `layers` are the bodies, and `drawn` is empty. */
+  bodies?: import("./mesh.ts").MeshBody[];
   layers: LayerInfo[];
   units: Units;
   /** What was left out, by kind, e.g. { TEXT: 3 }. */

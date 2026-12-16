@@ -51,9 +51,10 @@ async function addFiles(files: FileList | File[]) {
   const problems: string[] = [];
   for (const f of Array.from(files)) {
     try {
-      const text = await f.text();
+      const binary = /\.(stl|3mf)$/i.test(f.name);
+      const text = binary ? "" : await f.text();
       if (f.name.toLowerCase().endsWith(".json") && text.includes('"nest-bench backup')) { await restore(text); continue; }
-      const s = sourceFrom(f.name, text);
+      const s = sourceFrom(f.name, binary ? new Uint8Array(await f.arrayBuffer()) : text);
       if (s.kind === "json") {
         const parsed = parseExport(text);
         if (parsed.error) throw new Error(`${f.name}: ${parsed.error}`);
@@ -149,7 +150,8 @@ function sourceCard(s: Source): HTMLElement {
     el("span", { className: "small", textContent: !drawing ? "" : drawing.units.mmPerUnit === null ? `The file doesn't say (${drawing.units.from})` : `From the file: ${+drawing.units.mmPerUnit.toPrecision(6)} mm (${drawing.units.from}).` }));
 
   // layers
-  const layers = el("div", { className: "row layers" }, el("span", { textContent: "Layers:" }));
+  const mesh = !!drawing?.bodies;
+  const layers = el("div", { className: "row layers" }, el("span", { textContent: mesh ? "Bodies:" : "Layers:" }));
   for (const l of drawing?.layers || []) {
     const box = el("input", { type: "checkbox", checked: (o.layers ?? []).includes(l.name) });
     box.addEventListener("change", () => {
@@ -158,7 +160,7 @@ function sourceCard(s: Source): HTMLElement {
       o.layers = drawing!.layers.map((x) => x.name).filter((n) => set.has(n));
       changed();
     });
-    layers.append(el("label", { className: "check" }, box, ` ${l.name} `, el("span", { className: "small", textContent: `(${l.pieces}${l.off ? ", off in the file" : ""})` })));
+    layers.append(el("label", { className: "check" }, box, ` ${l.name} `, el("span", { className: "small", textContent: `(${mesh ? plural(l.pieces, "triangle") : l.pieces}${l.off ? ", off in the file" : ""})` })));
   }
 
   // joining and closing
@@ -173,7 +175,10 @@ function sourceCard(s: Source): HTMLElement {
     el("label", { className: "check" }, close, " Close open contours with a straight line"),
     el("label", { className: "check" }, merge, " Count the same part drawn again as a copy"));
 
-  card.append(units, layers, repairs, out, preview);
+  if (mesh) {
+    card.append(units, layers, el("div", { className: "row" }, el("label", { className: "check" }, merge, " Count the same part again as a copy")),
+      el("p", { className: "small", textContent: "Each body lies on its largest flat face; its outline is that of its bottom or top, and only holes through it count (as Nest does in Onshape)." }), out, preview);
+  } else card.append(units, layers, repairs, out, preview);
   cards.set(s.id, { out, summary, preview, mmPer, unit });
   return card;
 }
@@ -205,6 +210,8 @@ function updateSources() {
     if (r.closedByLine) warn.push(`${plural(r.closedByLine, "open contour")} closed with a straight line.`);
     if (r.crossing) warn.push(`${plural(r.crossing, "loop")} crossing another: the parts there may be wrong.`);
     if (r.branches.length) warn.push(`${plural(r.branches.length, "point")} where more than two ends meet (red dots): check the parts there.`);
+    if (r.notPlates.length) warn.push(`Not plates, left out: ${r.notPlates.join("; ")}.`);
+    if (r.rectangles.length) warn.push(`Taken as their rectangle (their bottom and top give no outline): ${r.rectangles.join(", ")}.`);
     if (r.duplicates) warn.push(`${plural(r.duplicates, "piece")} drawn twice, used once.`);
     if (r.tiny) warn.push(`${plural(r.tiny, "loop")} with no area left out.`);
     if (r.widestJoin > 1e-4) warn.push(`Ends up to ${mm(r.widestJoin * 1000)} µm apart joined.`);
@@ -214,11 +221,17 @@ function updateSources() {
     c.summary.textContent = `${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}` + (r.open.length || r.crossing || unsure ? " · needs a look" : "");
     c.out.replaceChildren(el("p", {}, `${plural(r.shapes.length, "closed shape")} → ${plural(mine.length, "part")}, ` +
       `${plural(copies, "copy", "copies")}.`), ...(warn.length ? [el("ul", { className: "warnings" }, ...warn.map((w) => el("li", { textContent: w })))] : []));
-    c.preview.innerHTML = previewSvg(r);
+    c.preview.innerHTML = previewSvg(r, !!drawing.bodies);
   }
 }
 
-function previewSvg(r: NonNullable<ReturnType<typeof importOf>>): string {
+function previewSvg(r: NonNullable<ReturnType<typeof importOf>>, row = false): string {
+  if (row) {
+    // a mesh's parts are each in their own flat frame: shown side by side
+    const gap = Math.max(...r.shapes.map((s) => Math.max(s.w, s.h)), 1) * 0.08;
+    let x = 0;
+    r = { ...r, shapes: r.shapes.map((s) => { const at = { x, y: 0 }; x += s.w + gap; return { ...s, at }; }) };
+  }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
   const out: string[] = [];
@@ -257,13 +270,15 @@ function renderParts() {
     const thumb = el("td", { className: "thumbcell" });
     thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h);
     const tr = el("tr", { className: e.removed ? "removed" : "" }, thumb, el("td", {}, name, el("div", { className: "small", textContent: p.source.name })),
-      el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}` }), el("td", {}, copies), el("td", {}, flip), el("td", {}, turn), el("td", {}, remove));
+      el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : ""}` }), el("td", {}, copies), el("td", {}, flip), el("td", {}, turn), el("td", {}, remove));
     return tr;
   });
   $("partrows").replaceChildren(...rows);
   $("partlist").hidden = !parts.length;
   const used = parts.filter((p) => p.part.copies > 0);
-  $("partsum").textContent = parts.length ? `${plural(used.length, "part")}, ${plural(used.reduce((n, p) => n + p.part.copies, 0), "copy", "copies")} to nest.` : "";
+  const ts = [...new Set(used.filter((p) => p.part.t !== undefined).map((p) => Math.round(p.part.t! * 100) / 100))].sort((a, b) => a - b);
+  $("partsum").textContent = parts.length ? `${plural(used.length, "part")}, ${plural(used.reduce((n, p) => n + p.part.copies, 0), "copy", "copies")} to nest.` +
+    (ts.length > 1 ? ` They are not all one thickness (${ts.map(mm).join(", ")} mm): one sheet is one thickness, so leave some out.` : "") : "";
 }
 
 // ---------------------------------------------------------------- the sheet

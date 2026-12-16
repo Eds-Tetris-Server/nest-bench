@@ -9,6 +9,9 @@ Work in progress.
   (paths, shapes, groups, `<use>`, transforms) into nest-pack's `nest-layout 4` parts, exact: arcs stay arcs, Béziers
   become B-splines and ellipses rational splines. Pieces are joined into loops (ends within 5 µm by default), loops
   into parts with holes, and the same part drawn several times is counted as copies.
+- `src/import/mesh.ts`: STL, OBJ and 3MF (with Bambu Studio / OrcaSlicer plates). Each body is laid flat by Nest's
+  rules (largest flat face down, thickness, turned by its shape, outline from its bottom or top, holes only where they
+  go through, turned over only when it is the same either side up); outlines are polygons. `docs/STEP.md`: STEP next.
 - nest-pack is a dependency, pinned to a tag, used only through its stable API (its `API.md`).
 
 - The page: `public/index.html` and `src/main.ts` (the review of each file, the part list, the sheet, the run, saved

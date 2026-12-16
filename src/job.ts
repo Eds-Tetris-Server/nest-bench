@@ -22,6 +22,8 @@ export interface Source {
   merge: boolean;
   /** The review is open. */
   open?: boolean;
+  /** How `text` holds the file: base64 for a binary one (STL, 3MF). */
+  encoding?: "base64";
   /** The units were chosen in the review (so a file that doesn't say its units no longer needs a look). */
   unitsSet?: boolean;
 }
@@ -77,7 +79,7 @@ export function drawingOf(s: Source): { drawing?: Drawing; error?: string } {
   let c = drawings.get(s);
   if (!c || c.text !== s.text) {
     c = { text: s.text };
-    try { c.drawing = readDrawing(s.name, s.text); } catch (e) { c.error = (e as Error).message; }
+    try { c.drawing = readDrawing(s.name, s.encoding === "base64" ? fromBase64(s.text) : s.text); } catch (e) { c.error = (e as Error).message; }
     drawings.set(s, c);
   }
   return c;
@@ -97,10 +99,25 @@ export function importOf(s: Source): ImportResult | null {
   return r;
 }
 
-export function sourceFrom(name: string, text: string): Source {
+/** A file as a source: text, or bytes (kept as base64, so a job stays plain JSON). */
+export function sourceFrom(name: string, data: string | Uint8Array): Source {
+  const text = typeof data === "string" ? data : "";
   const kind = kindOf(name, text) ?? (text.trimStart().startsWith("{") ? "json" : null);
-  if (!kind) throw new Error(`"${name}" isn't a DXF, an SVG or a nest-layout export.`);
-  return { id: crypto.randomUUID().slice(0, 8), name, kind, text, merge: true, open: kind !== "json" };
+  if (!kind) throw new Error(`"${name}" isn't a DXF, SVG, STL, OBJ, 3MF or nest-layout export.`);
+  const s: Source = { id: crypto.randomUUID().slice(0, 8), name, kind, text, merge: true, open: kind !== "json" };
+  if (typeof data !== "string") { s.text = toBase64(data); s.encoding = "base64"; }
+  return s;
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+export function fromBase64(text: string): Uint8Array {
+  const s = atob(text), out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
 }
 
 const base = (name: string) => name.replace(/\.[^.]*$/, "");
