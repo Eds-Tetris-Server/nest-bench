@@ -248,3 +248,5 @@ nav { display: none; }
 .partlist .fold::before { content: "▾"; color: var(--soft); width: 1em; flex: none; }
 .partlist .folded .fold::before { content: "▸"; }
 .partlist .fold .small { font-weight: 400; }
+.ascut[hidden], #library[hidden] { display: none; }
+.typelib { margin-top: .7rem; }

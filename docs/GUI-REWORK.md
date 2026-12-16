@@ -33,4 +33,5 @@ by part; `job.result.names` has each sheet's material (when nested by material).
 - Groups (`src/groups.ts`): parts of one material and thickness. The part list is headed by group, each group nests on
   its own sheets, and View offers each group's sheets as well as single sheets.
 - Layout pane: Stop and View beside Nest; status, Save as cut and downloads in a fixed bar at the bottom.
-- Sheet library: sheets of another size than the job's are greyed out and listed last.
+- Sheet library: on or off per job type ("Sheet library for … jobs"; off for Printed by default: it hides the library,
+  the starting sheet and Save as cut). Sheets of another size than the job's are greyed out and listed last.

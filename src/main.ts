@@ -4,7 +4,7 @@ import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNestin
 import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best, Layout } from "nest-pack";
 import { groupExport, joinedExport, joinLayouts, nestGroups, partGroups } from "./groups.ts";
-import { BUILT_IN, type JobType, applyDefaults, defaultsOf, hasPrints, loadTypes, newTypeId, sameAs, saveTypes, typeOf, usedType } from "./defaults.ts";
+import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrints, loadTypes, newTypeId, sameAs, saveTypes, typeOf, usedType } from "./defaults.ts";
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
@@ -456,6 +456,12 @@ function renderDefaults() {
   $("defsave").hidden = same;
   $("defuse").hidden = same;
   $("typeremove").hidden = types.length < 2 || BUILT_IN.some((x) => x.id === t.id);
+  const lib = usesLibrary(t);
+  $<HTMLInputElement>("typelib").checked = lib;
+  $("typelibname").textContent = t.name;
+  $("library").hidden = !lib;
+  document.querySelector<HTMLElement>("#nestbar .ascut")!.hidden = !lib;
+  showStock();
 }
 
 function renderSheet() {
@@ -483,6 +489,7 @@ $<HTMLInputElement>("sholes").addEventListener("change", (e) => { job.partsInHol
 function useType(t: JobType) {
   job.type = t.id;
   usedType(t);
+  if (!usesLibrary(t)) delete job.stock;
   applyDefaults(job, t.defaults);
   applyBed();
   renderSheet(); changed();
@@ -514,6 +521,14 @@ $("defsave").addEventListener("click", () => {
   job.type = t.id; usedType(t);
   $("defsaid").textContent = `New ${t.name} jobs start with these${hasBed() ? " (a 3MF's own bed still sets the size)" : ""}.`;
   renderSheet();
+});
+$<HTMLInputElement>("typelib").addEventListener("change", (e) => {
+  const types = loadTypes(), t = typeOf(job, types);
+  t.library = (e.target as HTMLInputElement).checked;
+  saveTypes(types);
+  job.type = t.id;
+  if (!t.library && job.stock) { delete job.stock; renderLibrary(); }
+  renderSheet(); changed();
 });
 $("defuse").addEventListener("click", () => { $("defsaid").textContent = ""; useType(typeOf(job)); });
 $("typeremove").addEventListener("click", () => {
@@ -873,7 +888,7 @@ async function renderLibrary() {
 }
 
 function showStock() {
-  $("stock").hidden = !job.stock;
+  $("stock").hidden = !job.stock || $("library").hidden;
   if (job.stock) $("stocknote").textContent = `Starts on "${job.stock.name}" from the sheet library: its used part is a no-go zone on sheet 1; any more sheets are new.`;
 }
 $("stockclear").addEventListener("click", () => { delete job.stock; changed(); renderLibrary(); });

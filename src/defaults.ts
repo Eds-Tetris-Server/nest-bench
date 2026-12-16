@@ -13,7 +13,13 @@ export interface Defaults {
   byMaterial?: boolean;
 }
 
-export interface JobType { id: string; name: string; prints: boolean; defaults: Defaults }
+export interface JobType {
+  id: string; name: string; prints: boolean; defaults: Defaults;
+  /** Whether its jobs use the sheet library (partly used sheets saved as cut); default: not for prints. */
+  library?: boolean;
+}
+
+export const usesLibrary = (t: JobType) => t.library ?? !t.prints;
 
 export const BUILT_IN: JobType[] = [
   { id: "laser", name: "Laser cut", prints: false, defaults: { sheet: { width: 1000, height: 600, margin: 5 }, distance: 2, partsInHoles: true } },
