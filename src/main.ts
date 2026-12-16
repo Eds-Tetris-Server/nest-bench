@@ -316,6 +316,9 @@ function previewSvg(r: NonNullable<ReturnType<typeof importOf>>): string {
 // ---------------------------------------------------------------- the part list
 
 // Preserve unchanged mesh rows, including their canvas backing stores.
+/** Groups whose parts are folded away in the part list (until the page is reloaded). */
+const foldedGroups = new Set<string>();
+
 // Only the current list owns rows, so removing a file releases its controls.
 type MeshRow = { state: string; row: HTMLTableRowElement };
 let meshRows = new Map<number[], MeshRow>();
@@ -381,17 +384,24 @@ function renderParts() {
   // by group (material, thickness), each under its own heading, when there are several
   const groups = partGroups(parts);
   let ordered: HTMLTableRowElement[] = rows;
+  for (const r of rows) r.hidden = false;
   if (groups.length > 1) {
     const rowOf = new Map(parts.map((p, i) => [p, rows[i]]));
     ordered = groups.flatMap((g) => {
+      const folded = foldedGroups.has(g.key);
+      const toggle = el("button", { type: "button", className: "fold", ariaExpanded: String(!folded), title: folded ? "Show these parts" : "Hide these parts" });
+      toggle.addEventListener("click", () => { if (folded) foldedGroups.delete(g.key); else foldedGroups.add(g.key); renderParts(); });
       const head = el("th", { colSpan: 7 });
       if (g.material) {
         const sw = el("span", { className: "swatch" + (g.material.colour ? "" : " mixed") });
         if (g.material.colour) sw.style.setProperty("--swatch", g.material.colour);
         head.append(sw, " ");
       }
-      head.append(g.label, el("span", { className: "small" }, ` · ${plural(g.parts.length, "part")}, ${plural(g.copies, "copy", "copies")}`));
-      return [el("tr", { className: "grouphead" }, head), ...g.parts.map((p) => rowOf.get(p)!)];
+      toggle.append(...head.childNodes, g.label, el("span", { className: "small" }, ` · ${plural(g.parts.length, "part")}, ${plural(g.copies, "copy", "copies")}`));
+      head.append(toggle);
+      const members = g.parts.map((p) => rowOf.get(p)!);
+      for (const r of members) r.hidden = folded;
+      return [el("tr", { className: "grouphead" + (folded ? " folded" : "") }, head), ...members];
     });
   }
   const list = $("partrows");
