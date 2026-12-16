@@ -54,7 +54,12 @@
         <label>Sheets at most <input id="smax" type="number" min="1" step="1" placeholder="no limit"></label>
         <label class="check"><input id="sholes" type="checkbox"> Parts in holes</label>
       </div>
-      <p class="small" id="sheetproblem" role="alert"></p>
+      <p class="stock" id="stock" hidden><span id="stocknote"></span> <button type="button" class="linkish" id="stockclear">Start on a new sheet instead</button></p>
+      <details id="library">
+        <summary>Sheet library <span class="small" id="librarycount"></span></summary>
+        <p class="small">Sheets saved as cut: what was used is a no-go zone, so the next job uses the rest.</p>
+        <div class="libgrid" id="libitems"></div>
+      </details>
     </section>
 
     <section id="nest" aria-labelledby="nesthead2">
@@ -81,6 +86,11 @@
           </details>
           <figure class="view nestview" id="nestview"></figure>
           <ul class="nestmissing" id="nestmissing" hidden></ul>
+          <div class="row ascut">
+            <label>Save <select id="cutsheet"></select> as cut</label>
+            <button type="button" class="button" id="cutsave">Save to the sheet library</button>
+            <span class="small" id="cutsaid" role="status"></span>
+          </div>
           <div class="row">
             <button type="button" class="button" id="nestdxf">Download DXF</button>
             <button type="button" class="linkish" id="nestjson">Download the job (nest-layout export)</button>

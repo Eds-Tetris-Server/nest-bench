@@ -140,6 +140,19 @@ header p { margin: 0; color: var(--soft); }
 .nestmissing { list-style: none; padding: 0; margin: 0 0 1rem; }
 .nestmissing li { border-left: 6px solid var(--warn); background: var(--back); border-radius: .4rem; padding: .5rem 1rem; margin-bottom: .4rem; }
 
+/* the sheet library */
+.stock { border-left: 6px solid var(--accent); background: var(--card); border-radius: .4rem; padding: .6rem 1rem; margin-top: 1rem; }
+#library { margin-top: 1rem; }
+#library summary { cursor: pointer; font-weight: 600; }
+.libgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .8rem; }
+.libitem { background: var(--card); border: 1px solid var(--line); border-radius: .8rem; padding: .7rem; }
+.libitem.current { border-color: var(--accent); border-width: 2px; }
+.libitem p { margin: .3rem 0; }
+.libitem svg { display: block; width: 100%; height: auto; }
+.stocksheet .sheet { fill: var(--back); stroke: var(--soft); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.stocksheet .zone { fill: var(--soft); fill-opacity: .35; stroke: var(--soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ascut { border-bottom: 1px solid var(--line); padding-bottom: .8rem; }
+
 /* saved jobs */
 .joblist { list-style: none; padding: 0; margin: 0; }
 .joblist li { padding: .35rem 0; border-top: 1px solid var(--line); }

@@ -1,7 +1,7 @@
 // A job: the files it was made from (kept whole, with the choices made in their review), what was changed on each part
 // afterwards, and the sheet. The nest-layout export (the JSON nest-pack runs) is made from it; everything that changes
 // the layout is in that export.
-import type { ExportData, Layout, Part } from "nest-pack";
+import type { ExportData, Layout, Part, Zone } from "nest-pack";
 import { loopPieces } from "./draw.ts";
 import type { Piece } from "./import/geom.ts";
 import { type Drawing, type ImportOptions, type ImportResult, type Kind, type Shape, defaultOptions, gather, importDrawing, kindOf, readDrawing } from "./import/index.ts";
@@ -37,6 +37,8 @@ export interface Job {
   grain?: "width" | "height";
   partsInHoles: boolean;
   maxSheets?: number;
+  /** A sheet from the library to start on: its used area is a no-go zone on the first sheet. */
+  stock?: { id: string; name: string; keepOut: Zone[] };
   /** The best layout of the last run, with the export it was made for (to tell when it is out of date). */
   result?: { layout: Layout; sheets: number; efficiency?: number; madeFor: string; at: number };
 }
@@ -153,6 +155,7 @@ export function toExport(job: Job, parts = jobParts(job)): ExportData {
   const settings: ExportData["settings"] = { sheet: { ...job.sheet }, distance: job.distance, partsInHoles: job.partsInHoles };
   if (job.grain) settings.grain = job.grain;
   if (job.maxSheets) settings.maxSheets = job.maxSheets;
+  if (job.stock?.keepOut.length) settings.keepOut = job.stock.keepOut.map((z) => ({ ...z, sheet: 0 }));
   return { format: "nest-layout 4", units: "mm", settings, parts: parts.filter((p) => p.part.copies > 0).map((p) => p.part) };
 }
 

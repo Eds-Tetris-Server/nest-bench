@@ -2,10 +2,12 @@
 // nest-pack is used only through its stable API (its API.md).
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import type { ExportData, Frame, Best } from "nest-pack";
-import { piecesPath, thumbnail } from "./draw.ts";
+import { loopPieces, piecesPath, thumbnail } from "./draw.ts";
 import { JOIN, type Kind } from "./import/index.ts";
 import { type Job, type JobPart, type Source, type Turn, drawingOf, importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "./job.ts";
-import { backupText, deleteJob, keepStorage, listJobs, loadJob, readBackup, saveJob } from "./store.ts";
+import { usedArea } from "./offcut.ts";
+import { type StockSheet, backupText, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, readBackup, saveJob, saveSheet } from "./store.ts";
+
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -324,6 +326,10 @@ function showBest() {
   })), ...check.problems.map((p) => el("li", { textContent: p })));
   list.hidden = !list.children.length;
   for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = !!check.problems.length;
+  const sel = $<HTMLSelectElement>("cutsheet"), was = sel.value;
+  sel.replaceChildren(...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: `sheet ${i + 1}` })));
+  sel.value = was && +was < best.sheets ? was : String(best.sheets - 1);
+  $<HTMLButtonElement>("cutsave").disabled = !!check.problems.length;
 }
 
 function showResultState() {
@@ -348,6 +354,7 @@ function startRun() {
   $("nestview").innerHTML = svg(data, [], 1, 0, { lying: true });
   $("nestmissing").hidden = true;
   $("nestsaid").textContent = "";
+  $("cutsaid").textContent = "";
   for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = true;
   $("nestcard").hidden = false;
   const can = canWatch();
@@ -416,6 +423,7 @@ function showSaved() {
   stopRun();
   data = null; best = null; ended = "";
   $("nestcard").hidden = true;
+  $("cutsaid").textContent = "";
   if (!job.result) return;
   const e = toExport(job, parts);
   if (exportKey(e) !== job.result.madeFor) return;
@@ -427,6 +435,77 @@ function showSaved() {
   $("nestcard").hidden = false;
   showBest(); showState();
 }
+
+// ---------------------------------------------------------------- the sheet library
+
+/** A sheet with its no-go zones, small. */
+function sheetSvg(width: number, height: number, zones: StockSheet["keepOut"]): string {
+  const d = zones.map((z) => piecesPathOf(z.outline) + (z.holes || []).map(piecesPathOf).join("")).join("");
+  return `<svg class="stocksheet" viewBox="-2 ${-height - 2} ${width + 4} ${height + 4}" role="img" aria-label="The sheet, its used part grey">` +
+    `<defs><clipPath id="c${width}x${height}"><rect x="0" y="${-height}" width="${width}" height="${height}"/></clipPath></defs>` +
+    `<rect class="sheet" x="0" y="${-height}" width="${width}" height="${height}"/>` +
+    `<path class="zone" fill-rule="evenodd" clip-path="url(#c${width}x${height})" d="${d}"/></svg>`;
+}
+const piecesPathOf = (loop: StockSheet["keepOut"][number]["outline"]) => piecesPath(loopPieces(loop));
+
+/** Saves the sheet chosen as cut: its parts' rough used area, with what it had used before when it came from the library. */
+$("cutsave").addEventListener("click", async () => {
+  if (!data || !best) return;
+  const sheet = +$<HTMLSelectElement>("cutsheet").value;
+  const check = checkLayout(data, best.layout);
+  const loops = check.placed.filter((p) => p.sheet === sheet).map((p) => p.outline);
+  const before = sheet === 0 && job.stock ? job.stock.keepOut : [];
+  const u = usedArea(data.settings.sheet, loops, before);
+  if (!u) { $("cutsaid").textContent = "Nothing is on that sheet."; return; }
+  const updating = sheet === 0 && job.stock;
+  const old = updating ? (await listSheets()).find((s) => s.id === job.stock!.id) : undefined;
+  const s: StockSheet = {
+    id: old?.id ?? crypto.randomUUID(),
+    name: old?.name ?? `${job.name}, sheet ${sheet + 1}`,
+    width: data.settings.sheet.width, height: data.settings.sheet.height, margin: data.settings.sheet.margin,
+    keepOut: [u.zone], used: u.used, jobs: [...(old?.jobs ?? []), job.name], updated: Date.now(),
+  };
+  await saveSheet(s);
+  if (u.used > 0.97) $("cutsaid").textContent = `Saved, but ${Math.round(u.used * 100)}% of it is used.`;
+  else $("cutsaid").textContent = `${old ? "Updated" : "Saved"} "${s.name}": ${Math.round((1 - u.used) * 100)}% of it left.`;
+  renderLibrary();
+});
+
+async function renderLibrary() {
+  let sheets: StockSheet[] = [];
+  try { sheets = await listSheets(); } catch { /* (no IndexedDB) */ }
+  $("librarycount").textContent = sheets.length ? `(${sheets.length})` : "(empty)";
+  $("libitems").replaceChildren(...sheets.map((s) => {
+    const pic = el("div");
+    pic.innerHTML = sheetSvg(s.width, s.height, s.keepOut);
+    const name = el("input", { type: "text", value: s.name, spellcheck: false });
+    name.addEventListener("change", async () => { s.name = name.value || s.name; await saveSheet(s); if (job.stock?.id === s.id) { job.stock.name = s.name; showStock(); } });
+    const use = el("button", { type: "button", className: "button", textContent: "Start this job on it" });
+    use.addEventListener("click", () => {
+      job.stock = { id: s.id, name: s.name, keepOut: s.keepOut };
+      job.sheet = { width: s.width, height: s.height, margin: s.margin };
+      renderSheet();
+      changed();
+      renderLibrary();
+    });
+    const del = el("button", { type: "button", className: "linkish small", textContent: "Delete" });
+    del.addEventListener("click", async () => {
+      if (!confirm(`Delete "${s.name}" from the sheet library?`)) return;
+      await deleteSheet(s.id);
+      renderLibrary();
+    });
+    return el("div", { className: `libitem${job.stock?.id === s.id ? " current" : ""}` }, pic, name,
+      el("p", { className: "small", textContent: `${mm(s.width)} × ${mm(s.height)} mm · ${Math.round((1 - s.used) * 100)}% left · cut for ${s.jobs.join(", ")}` }),
+      el("div", { className: "row" }, use, del));
+  }));
+  showStock();
+}
+
+function showStock() {
+  $("stock").hidden = !job.stock;
+  if (job.stock) $("stocknote").textContent = `Starts on "${job.stock.name}" from the sheet library: its used part is a no-go zone on sheet 1; any more sheets are new.`;
+}
+$("stockclear").addEventListener("click", () => { delete job.stock; changed(); renderLibrary(); });
 
 // ---------------------------------------------------------------- saved jobs
 
@@ -466,17 +545,20 @@ function load() {
   renderSheet();
   showSaved();
   renderJobs();
+  renderLibrary();
 }
 
 async function restore(text: string) {
-  const jobs = readBackup(text);
+  const { jobs, sheets } = readBackup(text);
   for (const j of jobs) await saveJob(j);
-  $("jobsnote").textContent = `${plural(jobs.length, "job")} opened from the backup.`;
+  for (const s of sheets) await saveSheet(s);
+  $("jobsnote").textContent = `${plural(jobs.length, "job")} and ${plural(sheets.length, "library sheet")} opened from the backup.`;
   renderJobs();
+  renderLibrary();
 }
 
 $("jobnew").addEventListener("click", () => { job = newJob(); load(); });
-$("jobbackup").addEventListener("click", async () => download(`nest-bench backup ${new Date().toISOString().slice(0, 10)}.json`, backupText(await listJobs()), "application/json"));
+$("jobbackup").addEventListener("click", async () => download(`nest-bench backup ${new Date().toISOString().slice(0, 10)}.json`, backupText(await listJobs(), await listSheets()), "application/json"));
 $("jobrestore").addEventListener("click", () => $("backupfile").click());
 $<HTMLInputElement>("backupfile").addEventListener("change", async (e) => {
   const input = e.target as HTMLInputElement;
