@@ -21,7 +21,8 @@ export interface Source {
   text: string;
   options?: ImportOptions;
   /** Count identical parts as copies of one. */
-  merge: boolean;
+  /** No longer read: repeated parts are always copies of one part. */
+  merge?: boolean;
   /** The review is open. */
   open?: boolean;
   /** Saved: the file's SHA-256 in the store (its text is then left out of the saved job). */
@@ -125,7 +126,7 @@ export function sourceFrom(name: string, data: string | Uint8Array, plates?: Pla
   const text = typeof data === "string" ? data : "";
   const kind = kindOf(name, text) ?? (text.trimStart().startsWith("{") ? "json" : null);
   if (!kind) throw new Error(`"${name}" isn't a DXF, SVG, STL, OBJ, 3MF, STEP or nest-layout export.`);
-  const s: Source = { id: uuid().slice(0, 8), name, kind, text, merge: true, open: kind !== "json" };
+  const s: Source = { id: uuid().slice(0, 8), name, kind, text, open: kind !== "json" };
   if (plates) s.plates = plates;
   if (typeof data !== "string") { s.text = toBase64(data); s.encoding = "base64"; }
   return s;
@@ -165,7 +166,8 @@ export function jobParts(job: Job): JobPart[] {
     }
     const r = importOf(s);
     if (!r) continue;
-    const groups: { shape: Shape; count: number; all: Shape[] }[] = s.merge ? gather(r.shapes) : r.shapes.map((shape) => ({ shape, count: 1, all: [shape] }));
+    // the same part drawn several times is always one part with copies (old jobs' merge: false is no longer read)
+    const groups: { shape: Shape; count: number; all: Shape[] }[] = gather(r.shapes);
     const keys = shapeKeys(s, groups.map((g) => g.shape));
     groups.forEach(({ shape, count, all }, k) => {
       const key = keys[k], edit = job.edits[key] || {};

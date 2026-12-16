@@ -25,9 +25,8 @@ export it:
 
 Every solid of the file is a part, named for its product; shells are listed as left out. One difference from Sheet
 layout, by choice: Sheet layout makes each solid a part of its own (copies 1, ids "name", "name (2)"...), while
-nest-bench counts plates that are the same as drawn as copies of one part ("Repeated parts: Group as copies", the
-default; "List separately" gives Sheet layout's parts). A copy turned in the file is not the same as drawn (its w and h
-differ), so it is listed apart either way.
+nest-bench counts plates that are the same as drawn as copies of one part (always: there is no setting). A copy
+turned in the file is not the same as drawn (its w and h differ), so it is a part of its own.
 
 ### Checked against Sheet layout
 

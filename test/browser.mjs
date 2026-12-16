@@ -160,9 +160,8 @@ try {
   assert.equal(await text("partsum"), "2 parts, 2 copies to nest.");
   assert.equal(await ev('document.querySelectorAll(".layers canvas").length'), 3);
   await click(".layers label input");
-  await ev('const repeated = document.querySelector(".grouping select"); repeated.value = "separate"; repeated.dispatchEvent(new Event("change"))');
-  assert.equal(await text("partsum"), "3 parts, 3 copies to nest.");
-  await ev('repeated.value = "group"; repeated.dispatchEvent(new Event("change"))');
+  // repeated parts are always copies of one part: there is no choice to make
+  assert.equal(await ev('document.querySelector(".grouping")'), null);
   assert.equal(await text("partsum"), "2 parts, 3 copies to nest.");
   const head3 = await nest(4);
   assert.match(head3, /^All 3 copies on 1 sheet/, head3);

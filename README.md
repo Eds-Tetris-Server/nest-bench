@@ -9,8 +9,9 @@ On the web: https://itsjupiter21.github.io/nest-bench/
 ## What the page does
 
 - **Parts:** drop or open files (a zip of them too). Each file gets a review: its preview, layers, units, joins and
-  repairs (a STEP: its bodies). The same part drawn several times counts as copies ("Group as copies"), or each one is
-  listed separately. In the part list: copies, which face up, how it may turn, or leave it out.
+  repairs (a STEP: its bodies). The same part drawn several times counts as copies of one part. In the part list: copies,
+  which face up and whether it may be turned over, its rotation, or leave it out; parts too big for the sheet are
+  marked red.
 - **Job types:** Laser cut, CNC, Printed, and your own. Each keeps the defaults for what the files don't say (sheet,
   margin, gap...). A job's type is guessed from its first file; a slicer 3MF's bed sets the sheet.
 - **Sheet:** size, margin, gap, parts in holes, and each material and thickness on its own sheets (a 3MF's filaments,

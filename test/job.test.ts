@@ -29,15 +29,13 @@ test("a part's edits stay with it when the list changes (a layer left out, other
   assert.equal(jobParts(job).find((p) => p.part.id === "disc")?.part.copies, 7);
 });
 
-test("copies drawn apart and not merged keep their own edits", () => {
+test("the same part drawn several times is one part with copies, also in an old job saved with merge off", () => {
   const job = newJob();
   job.sources.push(sourceFrom("discs.dxf", dxf([circle(0, 0, 5), circle(50, 0, 5), circle(100, 0, 5)])));
   job.sources[0].merge = false;
-  let parts = jobParts(job);
-  assert.equal(new Set(parts.map((p) => p.key)).size, 3);
-  job.edits[parts[1].key] = { removed: true };
-  parts = jobParts(job);
-  assert.equal(parts.filter((p) => p.part.copies === 0).length, 1);
+  const parts = jobParts(job);
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].part.copies, 3);
 });
 
 test("the sheet's grain turns parts with it: along the width 0 and 180, along the height 90 and 270", () => {

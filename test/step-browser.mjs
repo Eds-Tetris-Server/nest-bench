@@ -70,6 +70,10 @@ try {
   const sizes = await ev(`[...document.querySelectorAll("#partrows .num")].map((t) => t.textContent).join(" | ")`);
   assert.match(sizes, /120 × 80/, sizes);
   assert.match(sizes, /100 × 20/, sizes);
+  // a STEP plate: Allow flip (its own side up, not "This side up"), and Rotation
+  assert.equal(await ev(`[...document.querySelectorAll("#partrows input.flip")].filter((c) => c.offsetParent).length`), 2);
+  assert.equal(await ev(`[...document.querySelectorAll("#partrows input.top")].filter((c) => c.offsetParent).length`), 0);
+  assert.match(await ev(`document.querySelector("#partrows tr").textContent`), /Rotation/);
   assert.ok(requested.some((r) => /^\/occt\/nest-step\.wasm\?v=[0-9a-f]{12}$/.test(r)), `the module's version: ${requested.join(" ")}`);
   await ev('document.querySelector("#nestgo").click()');
   await sleep(4000);

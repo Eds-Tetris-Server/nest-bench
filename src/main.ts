@@ -333,20 +333,14 @@ function sourceCard(s: Source): HTMLElement {
   join.addEventListener("input", () => { if (+join.value >= 0 && join.value !== "") { o.join = +join.value; changed(); } });
   const close = el("input", { type: "checkbox", checked: !!o.closeOpen });
   close.addEventListener("change", () => { o.closeOpen = close.checked; changed(); });
-  const merge = el("select", {}, el("option", { value: "group", textContent: "Group as copies" }),
-    el("option", { value: "separate", textContent: "List separately" }));
-  merge.value = s.merge ? "group" : "separate";
-  merge.addEventListener("change", () => { s.merge = merge.value === "group"; changed(); });
-  const grouping = el("label", { className: "grouping" }, "Repeated parts", merge);
   const repairs = el("div", { className: "row" },
     el("label", {}, "Join ends closer than ", join, " mm"),
-    el("label", { className: "check" }, close, " Close open contours with a straight line"),
-    grouping);
+    el("label", { className: "check" }, close, " Close open contours with a straight line"));
 
   if (step) {
-    card.append(layers, grouping, out, preview);
+    card.append(layers, out, preview);
   } else if (mesh) {
-    card.append(units, layers, grouping,
+    card.append(units, layers,
       el("p", { className: "small", textContent: (drawing!.bodies!.some((b) => b.placed) ? "Each body stays as it lies on the build plate" : "Each body lies on its largest flat face") +
         "; it is nested by its outline seen from above, and never turned over." }), out);
   } else card.append(units, layers, repairs, out, preview);
@@ -450,9 +444,11 @@ function renderParts() {
     name.addEventListener("change", () => { e.name = name.value; edit(); });
     const copies = el("input", { type: "number", min: "0", step: "1", value: String(p.part.copies), className: "copies" });
     copies.addEventListener("change", () => { e.copies = Math.max(0, Math.round(+copies.value || 0)); edit(); });
+    // prints are never turned over; a STEP plate's side up is its own (Allow flip only, no face to keep on top)
+    const print = !!p.members && p.source.kind !== "step";
     const top = el("input", { type: "checkbox", className: "top", checked: p.topAssigned, hidden: !!p.members });
     top.addEventListener("change", () => { e.topAssigned = top.checked; edit(); });
-    const flip = el("input", { type: "checkbox", className: "flip", checked: p.part.up === "any", disabled: p.topAssigned, hidden: !!p.members });
+    const flip = el("input", { type: "checkbox", className: "flip", checked: p.part.up === "any", disabled: p.topAssigned, hidden: print });
     flip.addEventListener("change", () => { e.flip = flip.checked; edit(); });
     const turn = el("select", {}, el("option", { value: "any", textContent: "any way" }), el("option", { value: "grain", textContent: "with the grain" }), el("option", { value: "none", textContent: "as drawn" }));
     turn.value = p.part.angles ? (p.part.angles.length === 1 ? "none" : "grain") : "any";
@@ -477,9 +473,9 @@ function renderParts() {
     const tr = el("tr", { className: [e.removed ? "removed" : "", big.has(p) ? "toobig" : ""].filter(Boolean).join(" ") }, thumb, el("td", {}, name, from),
       el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, el("label", {}, "Copies ", copies)),
       el("td", { hidden: flip.hidden, className: "faces" },
-        el("label", { className: "check", title: "Keep the face shown in the preview on top" }, top, "This side up"),
-        el("label", { className: "check" }, flip, "Allow flip")),
-      el("td", {}, el("label", {}, "Turn ", turn)), el("td", {}, remove));
+        el("label", { className: "check", title: "Keep the face shown in the preview on top", hidden: top.hidden }, top, "This side up"),
+        el("label", { className: "check", title: p.source.kind === "step" ? "Turned over, its pockets would face down: off when the reader found it one side up" : "" }, flip, "Allow flip")),
+      el("td", {}, el("label", {}, "Rotation ", turn)), el("td", {}, remove));
     if (move) next.set(move, { state, row: tr });
     return tr;
   });
