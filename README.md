@@ -1,6 +1,7 @@
 # nest-bench
 
 Make nesting jobs in the browser: import parts from DXF and SVG, set up the sheets, nest them with
+\nOn the web: https://itsjupiter21.github.io/nest-bench/
 [nest-pack](https://github.com/ItsJupiter21/nest-pack), and keep what you made.
 
 Work in progress.
@@ -26,5 +27,5 @@ npm test           # the importers, the job, the used area, in Node
 npm run test:browser   # the page in headless Chromium: import, nest, save as cut, a job on the offcut
 npm run typecheck
 npm run serve      # http://localhost:8417/, rebuilt on every change
-npm run build      # dist/, to publish
+npm run build      # dist/: what GitHub Pages serves (.github/workflows/pages.yml builds it on every push to main)
 ```
