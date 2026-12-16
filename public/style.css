@@ -244,7 +244,8 @@ nav { display: none; }
 .nestscroll { flex: 1; min-height: 0; overflow: auto; margin: 0 -1rem; padding: 0 1rem; }
 .nestbar { flex: none; border-top: 1px solid var(--line); background: var(--card); margin: 0 -1rem; padding: .3rem 1rem .6rem; }
 .nestbar .busy { border-bottom: 0; padding: .4rem 0; }
-.nestbar .actions { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; align-items: center; }
+/* one row under the other, each the bar's width (the line under saving goes all the way across) */
+.nestbar .actions { display: grid; gap: .3rem; }
 .nestbar .actions .row { margin: 0; }
 .fields .wide { grid-column: span 2; }
 .defaults { margin: .6rem 0 0; display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
