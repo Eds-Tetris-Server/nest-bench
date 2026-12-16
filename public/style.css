@@ -183,6 +183,7 @@ footer { padding: .35rem 1rem; font-size: .75rem; color: var(--soft); border-top
 footer.inside { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem 1.5rem; }
 footer .made { white-space: nowrap; }
 footer .spunwave { display: inline-block; }
+footer .right { margin-left: auto; }
 footer .made img { display: inline-block; vertical-align: middle; height: 18px; width: auto; margin: 0 0 .15rem .3rem; }
 footer p { margin: 0; }
 main { display: grid; grid-template-columns: clamp(22rem, 25vw, 29rem) minmax(0, 1fr) clamp(18rem, 20vw, 23rem); }
