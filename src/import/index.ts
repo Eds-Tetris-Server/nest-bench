@@ -136,7 +136,8 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
 export function gather(list: Shape[]): { shape: Shape; count: number; all: Shape[] }[] {
   const out: { shape: Shape; count: number; all: Shape[] }[] = [];
   for (const s of list) {
-    const same = out.find((g) => (g.shape.block && s.block ? g.shape.block === s.block : sameShape(g.shape, s)));
+    const same = out.find((g) => !!g.shape.topAssigned === !!s.topAssigned && g.shape.up === s.up &&
+      (g.shape.block && s.block ? g.shape.block === s.block : sameShape(g.shape, s)));
     if (same) { same.count++; same.all.push(s); } else out.push({ shape: s, count: 1, all: [s] });
   }
   return out;

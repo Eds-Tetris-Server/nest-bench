@@ -40,6 +40,8 @@ export interface Shape {
   move?: number[];
   /** Whether it may be turned over, when the file says (a print may not). */
   up?: "any" | "fixed";
+  /** The importer has selected the face shown on top. Independent of in-plane angles. */
+  topAssigned?: boolean;
 }
 
 function polygon(pieces: Piece[]): Pt[] {

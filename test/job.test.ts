@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jobParts, newJob, settingsFrom, sourceFrom, toExport } from "../src/job.ts";
+import { importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "../src/job.ts";
 import { circle, dxf, lwpoly } from "./helpers.ts";
 
 function twoLayerJob() {
@@ -65,4 +65,23 @@ test("a nest-layout export opened into a job brings its sheet and its no-go zone
   assert.equal(e.settings.sheet.width, 500);
   assert.equal(e.settings.keepOut?.length, 1);
   assert.equal(e.parts[0].copies, 3);
+});
+
+test("an imported top can be cleared or restored without changing rotation", () => {
+  const job = twoLayerJob();
+  const shape = importOf(job.sources[0])!.shapes[0];
+  shape.topAssigned = true;
+  shape.up = "fixed";
+  const { key } = jobParts(job)[0];
+  job.edits[key] = { flip: true, turn: "none" };
+  assert.equal(jobParts(job)[0].topAssigned, true);
+  assert.equal(toExport(job).parts[0].up, "fixed");
+  job.edits[key].topAssigned = false;
+  assert.equal(toExport(job).parts[0].up, "any");
+  assert.deepEqual(toExport(job).parts[0].angles, [0]);
+  job.edits[key].flip = false;
+  assert.equal(jobParts(job)[0].topAssigned, false);
+  assert.equal(toExport(job).parts[0].up, "fixed");
+  delete job.edits[key].topAssigned;
+  assert.equal(jobParts(job)[0].topAssigned, true);
 });

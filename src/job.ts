@@ -11,7 +11,7 @@ import { toPart } from "./import/parts.ts";
 /** How a part may turn: any way nest-pack likes, only half turns (keeps a grain), or not at all. */
 export type Turn = "any" | "grain" | "none";
 
-export interface PartEdit { name?: string; copies?: number; flip?: boolean; turn?: Turn; removed?: boolean }
+export interface PartEdit { name?: string; copies?: number; flip?: boolean; topAssigned?: boolean; turn?: Turn; removed?: boolean }
 
 export interface Source {
   id: string;
@@ -74,6 +74,8 @@ export interface JobPart {
   height?: number;
   /** A mesh's parts: the bodies the copies are, in copy order (copy k is members[k]; copies past them are clones). */
   members?: Shape[];
+  /** A designated top face rules out flipping. An unassigned part can still forbid flipping. */
+  topAssigned: boolean;
   edit: PartEdit;
 }
 
@@ -140,7 +142,8 @@ export function jobParts(job: Job): JobPart[] {
         const key = `${s.id}:${p.id}`, edit = job.edits[key] || {};
         out.push({
           key, source: s, found: p.copies, edit, outline: loopPieces(p.outline), holes: (p.holes || []).map(loopPieces),
-          part: applyEdit({ ...p }, edit, p.id, p.copies, job.grain),
+          topAssigned: edit.topAssigned ?? false,
+          part: applyEdit({ ...p }, edit, p.id, p.copies, job.grain, edit.topAssigned),
         });
       });
       continue;
@@ -151,12 +154,14 @@ export function jobParts(job: Job): JobPart[] {
     const keys = shapeKeys(s, groups.map((g) => g.shape));
     groups.forEach(({ shape, count, all }, k) => {
       const key = keys[k], edit = job.edits[key] || {};
+      const print = s.kind === "stl" || s.kind === "obj" || s.kind === "3mf";
+      const topAssigned = edit.topAssigned ?? shape.topAssigned ?? false;
       // a mesh's parts are named by their bodies
       const name = shape.name ? shape.name : groups.length === 1 ? base(s.name) : shape.height !== undefined && shape.layers[0] ? shape.layers[0].replace(/^plate \d+ · /, "") : `${base(s.name)} ${k + 1}`;
       out.push({
         key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes, height: shape.height,
-        members: shape.move ? all : undefined,
-        part: applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count, job.grain),
+        members: print ? all : undefined, topAssigned,
+        part: applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count, job.grain, topAssigned || print),
       });
     });
   }
@@ -190,10 +195,11 @@ export function shapeKeys(s: Source, shapes: Shape[]): string[] {
 /** With the sheet's grain: the turns that line a part's drawn width up with it. */
 export const grainAngles = (grain?: "width" | "height") => (grain === "height" ? [90, 270] : [0, 180]);
 
-function applyEdit(p: Part, e: PartEdit, name: string, copies: number, grain?: "width" | "height"): Part {
+function applyEdit(p: Part, e: PartEdit, name: string, copies: number, grain?: "width" | "height", forceUp = false): Part {
   p.id = e.name?.trim() || name;
   p.copies = e.removed ? 0 : e.copies ?? copies;
-  if (e.flip !== undefined) p.up = e.flip ? "any" : "fixed";
+  if (forceUp) p.up = "fixed";
+  else if (e.flip !== undefined) p.up = e.flip ? "any" : "fixed";
   // a sheet with a grain: parts follow it unless told otherwise
   const turn = e.turn ?? (grain ? "grain" : undefined);
   if (turn === "grain") p.angles = grainAngles(grain);

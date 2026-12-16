@@ -289,7 +289,9 @@ function renderParts() {
     name.addEventListener("change", () => { e.name = name.value; edit(); });
     const copies = el("input", { type: "number", min: "0", step: "1", value: String(p.part.copies), className: "copies" });
     copies.addEventListener("change", () => { e.copies = Math.max(0, Math.round(+copies.value || 0)); edit(); });
-    const flip = el("input", { type: "checkbox", checked: p.part.up === "any", title: "It may be cut upside down", hidden: !!p.members });
+    const top = el("input", { type: "checkbox", className: "top", checked: p.topAssigned, hidden: !!p.members });
+    top.addEventListener("change", () => { e.topAssigned = top.checked; edit(); });
+    const flip = el("input", { type: "checkbox", className: "flip", checked: p.part.up === "any", disabled: p.topAssigned, hidden: !!p.members });
     flip.addEventListener("change", () => { e.flip = flip.checked; edit(); });
     const turn = el("select", {}, el("option", { value: "any", textContent: "any way" }), el("option", { value: "grain", textContent: "with the grain" }), el("option", { value: "none", textContent: "as drawn" }));
     turn.value = p.part.angles ? (p.part.angles.length === 1 ? "none" : "grain") : "any";
@@ -305,7 +307,9 @@ function renderParts() {
     name.setAttribute("aria-label", "Part name");
     const tr = el("tr", { className: e.removed ? "removed" : "" }, thumb, el("td", {}, name, el("div", { className: "small", textContent: p.source.name })),
       el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, el("label", {}, "Copies ", copies)),
-      el("td", { hidden: flip.hidden }, el("label", { className: "check" }, flip, "Turn over")),
+      el("td", { hidden: flip.hidden, className: "faces" },
+        el("label", { className: "check", title: "Keep the face shown in the preview on top" }, top, "This side up"),
+        el("label", { className: "check" }, flip, "Allow flip")),
       el("td", {}, el("label", {}, "Turn ", turn)), el("td", {}, remove));
     return tr;
   });

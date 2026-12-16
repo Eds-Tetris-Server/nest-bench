@@ -111,6 +111,10 @@ try {
   assert.ok(await ev('parts.offsetWidth && nest.offsetWidth && parts.scrollWidth <= parts.clientWidth'));
   await ev('document.querySelector(".source[open]").open = false; parts.scrollTop = parts.scrollHeight');
   await shot("parts");
+  await click("#partrows .top");
+  assert.ok(await ev('document.querySelector(".flip").disabled && !document.querySelector(".flip").checked'));
+  await click("#partrows .top");
+  assert.ok(await ev('!document.querySelector(".flip").disabled && document.querySelector(".flip").checked'));
   await click('[aria-controls="nest"]');
   assert.ok(await ev('nest.offsetWidth && !parts.offsetWidth'));
   await resize(1440);

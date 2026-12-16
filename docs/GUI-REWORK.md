@@ -8,3 +8,13 @@
   thumbnails. Nesting still uses the top-down outline.
 - Live and finished sheets have HTML captions outside the SVG so their type stays legible at any bed size.
   The sheet viewer can display one sheet or all of them. The save-as-cut selector remains independent.
+
+## Face controls
+
+“This side up” assigns the face shown in the preview as the top. While assigned, “Allow flip” is off and disabled.
+Clearing the assignment restores the previous flip permission. Both can be off. “Turn” controls rotation separately.
+
+An importer can set `Shape.topAssigned` when it has oriented the part with a specific face up. Set `Shape.up` to
+the flip permission to use when the assignment is cleared. Job edits override these defaults. Print meshes stay
+fixed. Saved jobs and backups retain the assignment. The nest-layout format carries only the effective `up` value,
+so importing a fixed layout alone leaves “Allow flip” off without assuming a specific face was assigned.
