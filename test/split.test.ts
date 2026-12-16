@@ -46,7 +46,7 @@ test("DXFs of a job nested by material: one per group, one per sheet, or one", a
   const parts = jobParts(job);
   const groups = nestGroups(job, parts);
   const layouts = groups.map((g, k) => {
-    const d = parseExport(groupExport(job, g, k === 0)).data!;
+    const d = parseExport(groupExport(job, g, groups)).data!;
     const p = d.parts[0];
     return { layout: { settings: d.settings, placements: [{ id: p.id, copy: 0, sheet: 0, x: 1, y: 1, angle: 0, flip: false, check: p.check }] }, sheets: 1 };
   });

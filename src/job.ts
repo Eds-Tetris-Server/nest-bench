@@ -12,6 +12,12 @@ import { type Material, toPart } from "./import/parts.ts";
 /** How a part may turn: any way nest-pack likes, only half turns (keeps a grain), or not at all. */
 export type Turn = "any" | "grain" | "none";
 
+/** A sheet from the library as a job keeps it: its used area, and its material and thickness when it says. */
+export interface Stock { id: string; name: string; keepOut: Zone[]; material?: string; t?: number }
+
+/** The job's sheets from the library (an older job's one sheet too). */
+export const stocksOf = (job: Job): Stock[] => job.stocks ?? (job.stock ? [job.stock] : []);
+
 export interface PartEdit { name?: string; copies?: number; flip?: boolean; topAssigned?: boolean; turn?: Turn; removed?: boolean }
 
 export interface Source {
@@ -54,8 +60,11 @@ export interface Job {
   byMaterial?: boolean;
   /** No-go zones of the job's own (from a nest-layout export opened into it), as it gave them. */
   keepOut?: Zone[];
-  /** A sheet from the library to start on: its used area is a no-go zone on the first sheet. */
-  stock?: { id: string; name: string; keepOut: Zone[]; material?: string; t?: number };
+  /** Sheets from the library to start on, in order: each one's used area a no-go zone on its sheet (the first of its
+   * group's sheets, the next, ...). */
+  stocks?: Stock[];
+  /** (Jobs saved before several could be chosen: the one sheet from the library. Read by stocksOf.) */
+  stock?: Stock;
   /** The best layout of the last run, with the export it was made for (to tell when it is out of date). */
   result?: { layout: Layout; sheets: number; efficiency?: number; madeFor: string; at: number; names?: string[] };
 }
@@ -226,12 +235,12 @@ function applyEdit(p: Part, e: PartEdit, name: string, copies: number, grain?: "
   return p;
 }
 
-/** The job as nest-pack's input: a nest-layout 4 export. */
-export function toExport(job: Job, parts = jobParts(job)): ExportData {
+/** The job as nest-pack's input: a nest-layout 4 export. stocks: the library sheets it starts on, the first on sheet 1. */
+export function toExport(job: Job, parts = jobParts(job), stocks = stocksOf(job)): ExportData {
   const settings: ExportData["settings"] = { sheet: { ...job.sheet }, distance: job.distance, partsInHoles: job.partsInHoles };
   if (job.grain) settings.grain = job.grain;
   if (job.maxSheets) settings.maxSheets = job.maxSheets;
-  const zones = [...(job.keepOut || []), ...(job.stock?.keepOut || []).map((z) => ({ ...z, sheet: 0 }))];
+  const zones = [...(job.keepOut || []), ...stocks.flatMap((st, i) => st.keepOut.map((z) => ({ ...z, sheet: i })))];
   if (zones.length) settings.keepOut = zones;
   return { format: "nest-layout 4", units: "mm", settings, parts: parts.filter((p) => p.part.copies > 0).map((p) => p.part) };
 }

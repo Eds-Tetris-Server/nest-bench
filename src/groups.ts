@@ -2,7 +2,7 @@
 // group is nested on sheets of its own, and the layouts are joined into one whose sheets come group after group.
 // nest-pack nests one export at a time, so each group gets its own.
 import type { ExportData, Layout } from "nest-pack";
-import { type Job, type JobPart, toExport } from "./job.ts";
+import { type Job, type JobPart, type Stock, stocksOf, toExport } from "./job.ts";
 import type { Material } from "./import/parts.ts";
 
 export interface Group { key: string; label: string; material?: Material; t?: number; parts: JobPart[]; copies: number }
@@ -23,13 +23,18 @@ export function sheetKind(parts: JobPart[]): { material?: string; t?: number } {
   return { ...(p.material?.name ? { material: p.material.name } : {}), ...(p.part.t !== undefined ? { t: round(p.part.t) } : {}) };
 }
 
-/** Which of the groups starts on the job's sheet from the library: the one of its material and thickness (-1: none
- * here), or for a sheet that doesn't say, the one of most copies. */
-export function stockGroup(job: Job, groups: Group[]): number {
-  if (!job.stock || !groups.length) return -1;
-  const k = stockKey(job.stock);
-  if (k) return groups.findIndex((g) => g.key === k);
-  return groups.reduce((m, g, i) => (g.copies > groups[m].copies ? i : m), 0);
+/** Each group's sheets from the library, in the job's order: those of its material and thickness; a sheet that
+ * doesn't say what it is goes to the group of most copies. A sheet of a kind no group is of is used by none. */
+export function groupStocks(job: Job, groups: Group[]): Stock[][] {
+  const out = groups.map((): Stock[] => []);
+  if (!groups.length) return out;
+  const most = groups.reduce((m, g, i) => (g.copies > groups[m].copies ? i : m), 0);
+  for (const st of stocksOf(job)) {
+    const k = stockKey(st);
+    const i = k ? groups.findIndex((g) => g.key === k) : most;
+    if (i >= 0) out[i].push(st);
+  }
+  return out;
 }
 
 /** The parts by material and thickness, in an order that stays put: by material's name (none first), then thin to
@@ -51,31 +56,42 @@ export function partGroups(parts: JobPart[]): Group[] {
 }
 
 /** The groups to nest apart, in partGroups' order; none when the job isn't split (one group, or switched off): nest it
- * whole. A job on a partly used sheet from the library starts with the group of that sheet's material and thickness,
- * so the sheet is sheet 1 of the job. */
+ * whole. */
 export function nestGroups(job: Job, parts: JobPart[]): Group[] {
   if (job.byMaterial === false) return [];
   const groups = partGroups(parts.filter((p) => p.part.copies > 0));
-  if (groups.length < 2) return [];
-  const k = stockGroup(job, groups);
-  if (k > 0) groups.unshift(...groups.splice(k, 1));
-  return groups;
+  return groups.length < 2 ? [] : groups;
 }
 
-/** A group's export: its parts on the job's sheet; only the group of the library sheet's kind starts on it (first, by
- * nestGroups). */
-export function groupExport(job: Job, g: Group, first: boolean): ExportData {
-  const k = job.stock ? stockKey(job.stock) : "";
-  return toExport(first && (!k || k === g.key) ? job : { ...job, stock: undefined }, g.parts);
+/** A group's export: its parts on the job's sheet, starting on its own sheets from the library (groupStocks). */
+export function groupExport(job: Job, g: Group, groups: Group[]): ExportData {
+  return toExport(job, g.parts, groupStocks(job, groups)[groups.indexOf(g)] ?? []);
 }
 
-/** The whole job's export as the joined layout is checked against: no sheet limit (each group had its own); the
- * library sheet only when a group starts on it. */
-export function joinedExport(job: Job, parts: JobPart[]): ExportData {
+/** The whole job's export as the joined layout is checked against: no sheet limit (each group had its own); each
+ * group's library sheets on its first sheets, where names (each sheet's group label, from joinLayouts) put them. */
+export function joinedExport(job: Job, parts: JobPart[], names: string[] = []): ExportData {
   const groups = nestGroups(job, parts);
-  const e = toExport(!groups.length || stockGroup(job, groups) === 0 ? job : { ...job, stock: undefined }, parts);
+  if (!groups.length) { const e = toExport(job, parts); delete e.settings.maxSheets; return e; }
+  const e = toExport(job, parts, []);
+  const stocks = groupStocks(job, groups);
+  const zones = groups.flatMap((g, k) => {
+    const first = names.indexOf(g.label), count = names.filter((n) => n === g.label).length;
+    return first < 0 ? [] : stocks[k].slice(0, count).flatMap((st, i) => st.keepOut.map((z) => ({ ...z, sheet: first + i })));
+  });
+  if (zones.length) e.settings.keepOut = [...(e.settings.keepOut ?? []), ...zones];
   delete e.settings.maxSheets;
   return e;
+}
+
+/** The library sheet a sheet of the nest was cut from, if any: by its group's sheets (names) or, nested whole, by its
+ * number. */
+export function stockOn(job: Job, parts: JobPart[], sheet: number, names: string[]): Stock | undefined {
+  const groups = nestGroups(job, parts);
+  if (!groups.length) return stocksOf(job)[sheet];
+  const k = groups.findIndex((g) => g.label === names[sheet]);
+  if (k < 0) return undefined;
+  return groupStocks(job, groups)[k][sheet - names.indexOf(names[sheet])];
 }
 
 /** The groups' layouts one after another: each group's sheets numbered on from the last; names, one per sheet. A group
@@ -100,7 +116,7 @@ export function splitLayout(job: Job, groups: Group[], layout: Layout, names: st
   return groups.map((g, k) => {
     const first = names.indexOf(g.label);
     const placements = first < 0 ? [] : layout.placements.filter((p) => names[p.sheet] === g.label).map((p) => ({ ...p, sheet: p.sheet - first }));
-    return { settings: groupExport(job, g, k === 0).settings as Layout["settings"], placements };
+    return { settings: groupExport(job, g, groups).settings as Layout["settings"], placements };
   });
 }
 

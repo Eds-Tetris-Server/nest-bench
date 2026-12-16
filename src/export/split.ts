@@ -62,7 +62,7 @@ export function dxfFiles(split: FileSplit, job: Job, parts: JobPart[], data: Exp
     if (split === "sheet") return { label: set.label, sheets: 1, text: toDxf(data, layout, { sheet: set.sheets[0] }) };
     if (own) {
       const k = groups.findIndex((g) => g.label === set.label);
-      return { label: set.label, sheets: set.sheets.length, text: toDxf(parseExport(groupExport(job, groups[k], k === 0)).data!, own[k]) };
+      return { label: set.label, sheets: set.sheets.length, text: toDxf(parseExport(groupExport(job, groups[k], groups)).data!, own[k]) };
     }
     return { label: set.label, sheets: set.sheets.length, text: toDxf(data, layout) };
   });

@@ -139,7 +139,8 @@ try {
   await ev(`document.getElementById("library").open = true`);
   await click("#libitems .button");
   await sleep(300);
-  assert.match(await text("stocknote"), /^Starts on /);
+  assert.match(await text("stocknote"), /^Starts on 1 sheet from the sheet library/);
+  assert.equal(await ev(`document.querySelector("#libitems .libitem.current .linkish").textContent`), "Don't use it");
   const head2 = await nest(6);
   assert.match(head2, /^All 4 copies on 1 sheet/, head2);
   assert.equal(await ev(`document.querySelectorAll("#nestview .zone").length`), 1);
