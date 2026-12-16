@@ -4,7 +4,7 @@ Make nesting jobs in the browser: import parts from DXF, SVG, STEP and 3D-print 
 sheets, nest them with [nest-pack](https://github.com/ItsJupiter21/nest-pack), and take the result back out. Everything
 stays in your browser.
 
-On the web: https://nest.spunwave.com (beta, built from the `beta` branch: https://beta.nest.spunwave.com)
+On the web: https://nest.spunwave.com, built from `main` (the beta, built from `beta`: https://beta.nest.spunwave.com).
 
 ## What the page does
 
@@ -62,8 +62,20 @@ npm run test:firefox   # the page in headless Firefox: a 3MF, New, saved jobs, a
 npm run test:step      # a STEP in headless Chromium: read, nested, written back as STEP
 npm run typecheck
 npm run serve          # http://localhost:8417/, rebuilt on every change
-npm run build          # dist/: what GitHub Pages serves (.github/workflows/pages.yml builds it on every push to main)
+npm run build          # dist/: the site (see Deploys)
 ```
 
 Licences: nest-bench is MIT. What it bundles (nest-pack and its engine, OpenCascade under the LGPL 2.1 with its
 exception, and the rest) is listed in the THIRD-PARTY.md the build writes into `dist/`.
+
+## Deploys
+
+- `main` is the site, https://nest.spunwave.com. `beta` is a second copy to try changes on before they go to `main`,
+  https://beta.nest.spunwave.com (kept out of search engines).
+- A push to `main` or `beta` deploys it: `.github/workflows/deploy.yml` runs the typecheck and tests, builds `dist/` and
+  pushes it as the one-commit branch `site-main` or `site-beta` (not to be pushed by hand). The spunwave server checks
+  those branches every minute and switches to a new build at once, so a push is live within about two minutes. A build
+  whose tests fail is not published. `/SOURCE_COMMIT` on each site gives the commit it was built from.
+- Rollback: revert the commit and push, or on the server `nest-pull rollback main` (or `beta`), which serves the build
+  before it until the next push. `nest-pull list` shows the last five builds.
+- `.github/workflows/pages.yml` also still publishes `main` on GitHub Pages (https://itsjupiter21.github.io/nest-bench/).
