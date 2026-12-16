@@ -62,7 +62,7 @@ export function layerRole(name: string): "outline" | "hole" | "sheet" | undefine
   const n = name.trim().toLowerCase().replace(/[\s_]+/g, "-");
   if (/^(cut-?)?(outside|outer|exterior|external|profile)(-?(cut|contour|profile|line))?$/.test(n)) return "outline";
   if (/^(cut-?)?(inside|inner|interior|internal|holes?)(-?(cut|contour|profile|line))?$/.test(n)) return "hole";
-  if (/^(sheets?|sheet-?edges?|stock|material|border)$/.test(n)) return "sheet";
+  if (/^(sheets?|sheet-?edges?|stock|material|border|no-?go|keep-?out)$/.test(n)) return "sheet";
   return undefined;
 }
 
@@ -136,7 +136,7 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
 export function gather(list: Shape[]): { shape: Shape; count: number; all: Shape[] }[] {
   const out: { shape: Shape; count: number; all: Shape[] }[] = [];
   for (const s of list) {
-    const same = out.find((g) => sameShape(g.shape, s));
+    const same = out.find((g) => (g.shape.block && s.block ? g.shape.block === s.block : sameShape(g.shape, s)));
     if (same) { same.count++; same.all.push(s); } else out.push({ shape: s, count: 1, all: [s] });
   }
   return out;
