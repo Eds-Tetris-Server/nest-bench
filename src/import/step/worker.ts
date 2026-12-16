@@ -37,7 +37,7 @@ async function read(bytes: Uint8Array): Promise<Plate[]> {
   const m = await load();
   const p = m._malloc(bytes.length);
   m.HEAPU8.set(bytes, p);
-  let loaded: { bodies: { name: string; solid: boolean }[] };
+  let loaded: { bodies: { name: string; solid: boolean; colour?: string }[] };
   try { loaded = answer(m, m._nb_load(p, bytes.length)); } finally { m._free(p); }
   const call: Call = (q) => { const t = text(m, JSON.stringify(q)); try { return answer(m, m._nb_call(t)); } finally { m._free(t); } };
   const plates: Plate[] = [];
@@ -45,13 +45,14 @@ async function read(bytes: Uint8Array): Promise<Plate[]> {
   loaded.bodies.forEach((body, s) => {
     const name = body.name || `Part ${n + 1}`;
     n++;
-    if (!body.solid) { plates.push({ name, body: s, error: "isn't a solid (a surface or a shell)" }); return; }
+    const colour = body.colour ? { colour: body.colour } : {};
+    if (!body.solid) { plates.push({ name, body: s, ...colour, error: "isn't a solid (a surface or a shell)" }); return; }
     try {
       const part = stepPart(call, s);
-      if ("error" in part) { plates.push({ name, body: s, error: part.error }); return; }
+      if ("error" in part) { plates.push({ name, body: s, ...colour, error: part.error }); return; }
       const f = part.flat;
       plates.push({
-        name, body: s, part: exportPart(part, name), exact: part.exact, facts: part.facts,
+        name, body: s, part: exportPart(part, name), exact: part.exact, facts: part.facts, ...colour,
         flat: { x: f.x, y: f.y, up: f.up, min: f.min },
       });
     } catch (e) {

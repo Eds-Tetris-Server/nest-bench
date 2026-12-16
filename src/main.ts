@@ -398,7 +398,7 @@ function previewSvg(r: NonNullable<ReturnType<typeof importOf>>): string {
   const out: string[] = [];
   for (const s of r.shapes) {
     grow(s.at.x, s.at.y); grow(s.at.x + s.w, s.at.y + s.h);
-    out.push(`<path class="shape" fill-rule="evenodd"${fillOf(s.material?.colour)} transform="translate(${s.at.x} ${-s.at.y})" d="${[s.outline, ...s.holes].map((l) => piecesPath(l)).join("")}"/>`);
+    out.push(`<path class="shape" fill-rule="evenodd"${fillOf(s.material?.colour ?? s.colour)} transform="translate(${s.at.x} ${-s.at.y})" d="${[s.outline, ...s.holes].map((l) => piecesPath(l)).join("")}"/>`);
   }
   for (const c of r.open) {
     for (const p of c.pieces) { grow(p.a.x, p.a.y); grow(p.b.x, p.b.y); }
@@ -504,7 +504,7 @@ function renderParts() {
     const member = p.members?.[0];
     const body = member && drawingOf(p.source).drawing?.bodies?.find((b) => b.name === member.layers[0]);
     if (member && body) thumb.append(isometric(member, body));
-    else thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h, 56, p.material?.colour);
+    else thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h, 56, p.material?.colour ?? p.colour);
     name.setAttribute("aria-label", "Part name");
     const from = el("div", { className: "small", textContent: p.source.name });
     // what it is made of: set here (a part of its own kind is a group of its own); a print's is its filament

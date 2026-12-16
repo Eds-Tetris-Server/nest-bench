@@ -102,6 +102,8 @@ export interface JobPart {
   topAssigned: boolean;
   /** What it is made of, when its file says. */
   material?: Material;
+  /** Its colour in the file (a STEP body's), for the previews. */
+  colour?: string;
   edit: PartEdit;
 }
 
@@ -197,6 +199,7 @@ export function jobParts(job: Job): JobPart[] {
       out.push({
         key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes, height: shape.height,
         members: print || s.kind === "step" ? all : undefined, topAssigned, material: shape.material, part,
+        ...(shape.colour ? { colour: shape.colour } : {}),
       });
       setKind(out[out.length - 1], name, print, s.kind !== "step");
     });

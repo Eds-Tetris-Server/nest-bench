@@ -117,7 +117,7 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
       const f = p.flat;
       out.push({
         ...s, at: { x: at, y: 0 }, t: p.part.t, up: p.part.up, check: p.part.check,
-        step: { body: p.body, flat: flatMatrix(f) },
+        step: { body: p.body, flat: flatMatrix(f) }, ...(p.colour ? { colour: p.colour } : {}),
       });
     }
     return { shapes: out, open: [], closedByLine: 0, tiny: 0, crossing: 0, duplicates: 0, branches: [], widestJoin: 0, leftOut };

@@ -19,7 +19,7 @@ function answer(p: number) {
 }
 function text(s: string) { const n = m.lengthBytesUTF8(s) + 1, p = m._malloc(n); m.stringToUTF8(s, p, n); return p; }
 const call: Call = (q) => { const p = text(JSON.stringify(q)); try { return answer(m._nb_call(p)); } finally { m._free(p); } };
-function load(bytes: Uint8Array): { bodies: { name: string; solid: boolean }[] } {
+function load(bytes: Uint8Array): { bodies: { name: string; solid: boolean; colour?: string }[] } {
   const p = m._malloc(bytes.length);
   m.HEAPU8.set(bytes, p);
   try { return answer(m._nb_load(p, bytes.length)); } finally { m._free(p); }
@@ -142,4 +142,24 @@ test("each copy lands where the layout puts it (FORMAT.md's placePoint), from a 
     if (hole) near(call({ op: "lineDistance", s, p: [hole.x, hole.y, 0], d: [0, 0, 1] }), 5, 0.01);
   });
   assert.equal(placed.filter((x) => x.hole).length, 6);
+});
+
+test("a body's colour in the file is read (for the previews); a body without one has none", () => {
+  call({ op: "clearProducts" });
+  call({ op: "extrude", outline, holes: [], t: 6 });
+  const plain = new TextDecoder().decode(write({ name: "test", products: ["plate"], sheets: [{ name: "Sheet 1", w: 0, h: 0, t: 0, at: I, placed: [{ product: 0, name: "plate 1", m: I }] }] }));
+  assert.equal(load(new TextEncoder().encode(plain)).bodies[0].colour, undefined);
+  // the styling Onshape writes: a colour on the solid, through a presentation representation in the shape's context
+  const brep = plain.match(/#(\d+)\s*=\s*MANIFOLD_SOLID_BREP/)![1];
+  const context = plain.match(/ADVANCED_BREP_SHAPE_REPRESENTATION\('[^']*',\s*\([^)]*\),\s*#(\d+)\)/)![1];
+  const styled = [
+    "#90001=COLOUR_RGB('',0.556862745098039,0.749019607843137,0.168627450980392);",
+    "#90002=FILL_AREA_STYLE_COLOUR('',#90001);", "#90003=FILL_AREA_STYLE('',(#90002));", "#90004=SURFACE_STYLE_FILL_AREA(#90003);",
+    "#90005=SURFACE_SIDE_STYLE('',(#90004));", "#90006=SURFACE_STYLE_USAGE(.BOTH.,#90005);", "#90007=PRESENTATION_STYLE_ASSIGNMENT((#90006));",
+    `#90008=STYLED_ITEM('',(#90007),#${brep});`,
+    `#90009=MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#90008),#${context});`,
+  ].join("\n");
+  const coloured = plain.replace(/\nENDSEC;\s*END-ISO-10303-21;\s*$/, `\n${styled}\nENDSEC;\nEND-ISO-10303-21;\n`);
+  assert.notEqual(coloured, plain);
+  assert.equal(load(new TextEncoder().encode(coloured)).bodies[0].colour, "#8ebf2b");
 });

@@ -11,6 +11,6 @@ nest-bench's STEP reader and writer (`docs/STEP.md`): OpenCascade (LGPL-2.1 with
 - `build-bridge.sh <work dir> <out dir>`: the bridge linked with them, in a few seconds. `-O2` by default (`OPT=-Oz`
   makes it 15% smaller and twice as slow).
 - The bridge: `nb_load(bytes, n)` reads a STEP (its solids, then the shells outside a solid, each with its product's
-  name); `nb_call(json)` answers one request about them (topology, boxes, edges, areas, a cut...); `nb_write(json)`
+  name and its colour, when the file gives one); `nb_call(json)` answers one request about them (topology, boxes, edges, areas, a cut...); `nb_write(json)`
   writes the products made by `product` and `extrude` calls as one assembly (`nb_bytes`, `nb_size`). Answers are JSON,
   freed with `nb_free`.

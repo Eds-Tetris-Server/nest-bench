@@ -16,6 +16,8 @@ export interface Plate {
   flat?: { x: number[]; y: number[]; up: number[]; min: number[] };
   /** What the reader found, for the review (plates read before this was kept have none). */
   facts?: PlateFacts;
+  /** Its colour in the file (#rrggbb), for the previews. */
+  colour?: string;
   error?: string;
 }
 

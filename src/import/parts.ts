@@ -32,6 +32,8 @@ export interface Shape {
   t?: number;
   /** Its name in the file, when the file gives one (a DXF block it was inserted from). */
   name?: string;
+  /** Its colour in the file (a STEP body's), for the previews: not what it is made of. */
+  colour?: string;
   /** What it is made of, when the file says (a slicer 3MF's filament): parts of different materials never merge. */
   material?: Material;
   /** The block it was inserted from: shapes from one block are copies of one part, whichever way each lies. */

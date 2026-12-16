@@ -57,6 +57,8 @@
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <Quantity_Color.hxx>
+#include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <gp_Ax3.hxx>
@@ -64,6 +66,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
@@ -177,7 +180,36 @@ std::string labelName(const TDF_Label& label) {
   return {};
 }
 
-struct Body { std::string name; TopoDS_Shape shape; bool solid; };
+struct Body { std::string name; TopoDS_Shape shape; bool solid; std::string colour; };
+
+// Colours as the file gives them (for the previews): the reader's, while load runs.
+Handle(XCAFDoc_ShapeTool) shapes;
+Handle(XCAFDoc_ColorTool) colours;
+
+bool colourAt(const TDF_Label& l, Quantity_Color& c) {
+  return !l.IsNull() && (colours->GetColor(l, XCAFDoc_ColorSurf, c) || colours->GetColor(l, XCAFDoc_ColorGen, c));
+}
+
+std::string hex(const Quantity_Color& c) {
+  Standard_Real r, g, b;
+  c.Values(r, g, b, Quantity_TOC_sRGB);
+  char s[8];
+  std::snprintf(s, sizeof s, "#%02x%02x%02x", int(std::lround(r * 255)), int(std::lround(g * 255)), int(std::lround(b * 255)));
+  return s;
+}
+
+// A body's colour: its solid's, else its product's or the instance's, else the first of its product's coloured faces
+// (a part coloured face by face); "" when the file has none.
+std::string colourOf(const TDF_Label& instance, const TDF_Label& referred, const TopoDS_Shape& solid) {
+  Quantity_Color c;
+  TDF_Label sub;
+  if (!solid.IsNull() && shapes->FindSubShape(referred, solid, sub) && colourAt(sub, c)) return hex(c);
+  if (colourAt(referred, c) || colourAt(instance, c)) return hex(c);
+  TDF_LabelSequence subs;
+  shapes->GetSubShapes(referred, subs);
+  for (Standard_Integer i = 1; i <= subs.Length(); ++i) if (colourAt(subs.Value(i), c)) return hex(c);
+  return "";
+}
 
 // The solids, then the shells outside a solid, below a label, in file order, each with its product's name.
 void collect(const TDF_Label& label, const TopLoc_Location& at, TopTools_IndexedMapOfShape& seen, TopTools_IndexedMapOfShape& inSolids,
@@ -195,16 +227,18 @@ void collect(const TDF_Label& label, const TopLoc_Location& at, TopTools_Indexed
     return;
   }
   const std::string product = labelName(referred).empty() ? labelName(label) : labelName(referred);
-  const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(referred).Located(here);
-  for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next()) {
+  const TopoDS_Shape base = XCAFDoc_ShapeTool::GetShape(referred), shape = base.Located(here);
+  // (the solids as the product holds them, side by side with the placed ones, to find their colours)
+  TopExp_Explorer own(base, TopAbs_SOLID);
+  for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More(); it.Next(), own.Next()) {
     if (seen.Contains(it.Current())) continue;
     seen.Add(it.Current()); TopExp::MapShapes(it.Current(), TopAbs_SHELL, inSolids);
-    bodies.push_back({product, it.Current(), true});
+    bodies.push_back({product, it.Current(), true, own.More() ? colourOf(label, referred, own.Current()) : ""});
   }
   for (TopExp_Explorer it(shape, TopAbs_SHELL); it.More(); it.Next()) {
     if (inSolids.Contains(it.Current())) continue;
     inSolids.Add(it.Current());
-    bodies.push_back({product, it.Current(), false});
+    bodies.push_back({product, it.Current(), false, colourOf(label, referred, TopoDS_Shape())});
   }
 }
 
@@ -214,12 +248,14 @@ std::string load(const char* bytes, size_t length) {
   Handle(TDocStd_Document) doc = new TDocStd_Document("XmlXCAF");
   STEPCAFControl_Reader reader;
   reader.SetNameMode(true);
-  reader.SetColorMode(false);
+  reader.SetColorMode(true);
   std::string text(bytes, length);
   std::istringstream in(text);
   require(reader.ReadStream("file.step", in) == IFSelect_RetDone, "This STEP file cannot be read.");
   require(reader.Transfer(doc), "The shapes in this STEP file cannot be read.");
   const auto tool = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+  shapes = tool;
+  colours = XCAFDoc_DocumentTool::ColorTool(doc->Main());
   TDF_LabelSequence roots;
   tool->GetFreeShapes(roots);
   TopTools_IndexedMapOfShape seen, inSolids;
@@ -228,9 +264,13 @@ std::string load(const char* bytes, size_t length) {
   Out o; o.raw("{\"bodies\":[");
   for (size_t i = 0; i < bodies.size(); ++i) {
     Kept k; k.shape = bodies[i].shape; kept.push_back(k);
-    o.raw(i ? "," : "").raw("{\"name\":").text(bodies[i].name).raw(",\"solid\":").raw(bodies[i].solid ? "true" : "false").raw("}");
+    o.raw(i ? "," : "").raw("{\"name\":").text(bodies[i].name).raw(",\"solid\":").raw(bodies[i].solid ? "true" : "false");
+    if (!bodies[i].colour.empty()) o.raw(",\"colour\":").text(bodies[i].colour);
+    o.raw("}");
   }
   o.raw("]}");
+  shapes.Nullify();
+  colours.Nullify();
   return o.s.str();
 }
 
