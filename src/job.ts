@@ -149,7 +149,7 @@ export function jobParts(job: Job): JobPart[] {
     groups.forEach(({ shape, count, all }, k) => {
       const key = keys[k], edit = job.edits[key] || {};
       // a mesh's parts are named by their bodies
-      const name = groups.length === 1 ? base(s.name) : shape.height !== undefined && shape.layers[0] ? shape.layers[0] : `${base(s.name)} ${k + 1}`;
+      const name = groups.length === 1 ? base(s.name) : shape.height !== undefined && shape.layers[0] ? shape.layers[0].replace(/^plate \d+ · /, "") : `${base(s.name)} ${k + 1}`;
       out.push({
         key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes, height: shape.height,
         members: shape.move ? all : undefined,

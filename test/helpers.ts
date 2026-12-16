@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from "fflate";
 // Small DXF writers for the tests: a drawing from entities given as [code, value] lists.
 export type Ent = [number, string | number][];
 
@@ -29,3 +30,31 @@ export function lwpoly(points: [number, number, number?][], closed: boolean, lay
   for (const [x, y, b] of points) { e.push([10, x], [20, y]); if (b) e.push([42, b]); }
   return e;
 }
+
+/** A box w x h x z as a 3MF mesh object. */
+function box(id: number, name: string, w: number, h: number, z: number): string {
+  const v = [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0], [0, 0, z], [w, 0, z], [w, h, z], [0, h, z]];
+  const t = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  return `<object id="${id}" name="${name}" type="model"><mesh><vertices>${v.map(([x, y, zz]) => `<vertex x="${x}" y="${y}" z="${zz}"/>`).join("")}</vertices>` +
+    `<triangles>${t.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join("")}</triangles></mesh></object>`;
+}
+
+/** A Bambu-like project: a 100 x 100 bed (pitch 120), plate 1 holds two 30 x 10 bars, plate 2 a 20 x 20 square. */
+export function project(): Uint8Array {
+  const tr = (x: number, y: number) => `1 0 0 0 1 0 0 0 1 ${x} ${y} 0`;
+  const model = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>` +
+    box(1, "bar", 30, 10, 5) + box(2, "bar", 30, 10, 5) + box(3, "square", 20, 20, 3) + `</resources><build>` +
+    `<item objectid="1" transform="${tr(10, 10)}"/><item objectid="2" transform="${tr(10, 40)}"/><item objectid="3" transform="${tr(120 + 50, 50)}"/></build></model>`;
+  const plate = (n: number, objects: number[]) => `<plate><metadata key="plater_id" value="${n}"/><metadata key="plater_name" value="old ${n}"/><metadata key="locked" value="true"/>` +
+    `<metadata key="thumbnail_file" value="Metadata/plate_${n}.png"/>` +
+    objects.map((o) => `<model_instance><metadata key="object_id" value="${o}"/><metadata key="instance_id" value="0"/><metadata key="identify_id" value="${100 + o}"/></model_instance>`).join("") + `</plate>`;
+  const config = `<?xml version="1.0"?><config><object id="1"><metadata key="name" value="bar"/></object><object id="2"><metadata key="name" value="bar"/></object>` +
+    `<object id="3"><metadata key="name" value="square"/></object>${plate(1, [1, 2])}${plate(2, [3])}</config>`;
+  return zipSync({
+    "3D/3dmodel.model": strToU8(model), "Metadata/model_settings.config": strToU8(config),
+    "Metadata/project_settings.config": strToU8(JSON.stringify({ printable_area: ["0x0", "100x0", "100x100", "0x100"], bed_exclude_area: ["0x0", "10x0", "10x10", "0x10"] })),
+    "Metadata/plate_1.png": new Uint8Array(4), "Metadata/plate_2.gcode": new Uint8Array(4),
+    "_rels/.rels": strToU8(`<Relationships><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/><Relationship Target="/Metadata/plate_1.png" Id="rel1" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/></Relationships>`),
+  });
+}
+

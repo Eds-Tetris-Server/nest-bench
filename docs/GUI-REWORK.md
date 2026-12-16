@@ -9,3 +9,5 @@ Jupiter's list for the page's rework. Until then, work goes to the fundamentals:
 - **Onshape's colours instead of the blue accent,** as in fs-gui. This is for the interface only: parts keep their
   own colours.
 - **Isometric previews for mesh parts** (STL, OBJ, 3MF) in the review and the part list, not the view from above.
+- **Sheet labels:** nest-pack's drawing writes "Sheet 1" in a size that fills a small sheet (a 100 mm bed). Draw our
+  own labels, or ask nest-pack (through the parity session) to scale them.

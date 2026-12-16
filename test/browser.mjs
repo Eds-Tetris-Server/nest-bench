@@ -3,9 +3,10 @@
 // Screenshots go to $SHOTS when it is set.
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, extname, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { read3mf } from "../src/import/mesh.ts";
 
 const root = resolve(import.meta.dirname, "..");
 execFileSync("node", ["build.mjs"], { cwd: root, stdio: "inherit" });
@@ -104,6 +105,25 @@ try {
   assert.match(head2, /^All 4 copies on 1 sheet/, head2);
   assert.equal(await ev(`document.querySelectorAll("#nestview .zone").length`), 1);
   await shot("3-on-the-offcut");
+
+  // a slicer project: its bed is the sheet, prints aren't turned over, the nested plates go back into a 3MF
+  await click("#jobnew");
+  await sleep(300);
+  await upload([join(root, "test/fixtures/two-plates.3mf")]);
+  assert.equal(await ev(`document.getElementById("sw").value`), "100");
+  assert.equal(await ev(`[...document.querySelectorAll("#partrows input[type=checkbox]")].filter((c) => !c.hidden).length`), 0);
+  const head3 = await nest(4);
+  assert.match(head3, /^All 3 copies on 1 sheet/, head3);
+  const downloads = join(profile, "downloads");
+  mkdirSync(downloads);
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+  await click("#nest3mf");
+  await sleep(1500);
+  assert.match(await text("nestsaid"), /^3MF saved: 1 plate nested/);
+  const [file] = readdirSync(downloads);
+  const back = read3mf(new Uint8Array(readFileSync(join(downloads, file))));
+  assert.deepEqual(back.bodies.map((b) => b.plate), [1, 1, 1]);
+  await shot("4-plates");
   assert.deepEqual(errors, []);
   console.log("browser test: passed");
 } finally {

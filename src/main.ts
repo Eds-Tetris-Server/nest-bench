@@ -4,7 +4,8 @@ import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNestin
 import type { ExportData, Frame, Best } from "nest-pack";
 import { loopPieces, piecesPath, thumbnail } from "./draw.ts";
 import { JOIN, type Kind } from "./import/index.ts";
-import { type Job, type JobPart, type Source, type Turn, drawingOf, importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "./job.ts";
+import { type Job, type JobPart, type Source, type Turn, drawingOf, fromBase64, importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "./job.ts";
+import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
 import { type StockSheet, backupText, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, readBackup, saveJob, saveSheet } from "./store.ts";
 
@@ -63,6 +64,15 @@ async function addFiles(files: FileList | File[]) {
       } else {
         const { error } = drawingOf(s);
         if (error) throw new Error(`${f.name}: ${error}`);
+        // a slicer project's bed is the sheet (its no-go corner too), when it is the job's first file
+        if (s.kind === "3mf" && !job.sources.length) {
+          const b = bedOf(fromBase64(s.text));
+          if (b) {
+            job.sheet = { width: b.bed.width, height: b.bed.height, margin: 1 };
+            job.keepOut = b.exclude.length >= 3 ? [{ outline: b.exclude.flatMap((p) => [p.x - b.bed.x, p.y - b.bed.y, 0]) }] : undefined;
+            renderSheet();
+          }
+        }
       }
       if (job.name === "New job" && !job.sources.length) { job.name = f.name.replace(/\.[^.]*$/, ""); $<HTMLInputElement>("jobname").value = job.name; }
       for (const o of job.sources) o.open = false;
@@ -259,7 +269,7 @@ function renderParts() {
     name.addEventListener("change", () => { e.name = name.value; edit(); });
     const copies = el("input", { type: "number", min: "0", step: "1", value: String(p.part.copies), className: "copies" });
     copies.addEventListener("change", () => { e.copies = Math.max(0, Math.round(+copies.value || 0)); edit(); });
-    const flip = el("input", { type: "checkbox", checked: p.part.up === "any", title: "It may be cut upside down" });
+    const flip = el("input", { type: "checkbox", checked: p.part.up === "any", title: "It may be cut upside down", hidden: !!p.members });
     flip.addEventListener("change", () => { e.flip = flip.checked; edit(); });
     const turn = el("select", {}, el("option", { value: "any", textContent: "any way" }), el("option", { value: "grain", textContent: "with the grain" }), el("option", { value: "none", textContent: "as drawn" }));
     turn.value = p.part.angles ? (p.part.angles.length === 1 ? "none" : "grain") : "any";
@@ -352,6 +362,8 @@ function showBest() {
   })), ...check.problems.map((p) => el("li", { textContent: p })));
   list.hidden = !list.children.length;
   for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = !!check.problems.length;
+  $("nest3mf").hidden = typeof printJob() === "string";
+  $<HTMLButtonElement>("nest3mf").disabled = !!check.problems.length;
   const sel = $<HTMLSelectElement>("cutsheet"), was = sel.value;
   sel.replaceChildren(...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: `sheet ${i + 1}` })));
   sel.value = was && +was < best.sheets ? was : String(best.sheets - 1);
@@ -381,7 +393,7 @@ function startRun() {
   $("nestmissing").hidden = true;
   $("nestsaid").textContent = "";
   $("cutsaid").textContent = "";
-  for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = true;
+  for (const id of ["nestdxf", "nestlayout", "nest3mf"]) $<HTMLButtonElement>(id).disabled = true;
   $("nestcard").hidden = false;
   const can = canWatch();
   $("nestliveview").innerHTML = "";
@@ -439,6 +451,40 @@ $("nestdxf").addEventListener("click", () => {
   try {
     download(`${fileBase()} ${plural(best.sheets, "sheet")}.dxf`, toDxf(data, best.layout), "application/dxf");
     $("nestsaid").textContent = "DXF saved, in mm: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), the sheets' edges on SHEET.";
+  } catch (e) { $("nestsaid").textContent = (e as Error).message; }
+});
+/** The job's parts as one 3MF's bodies, when they all are (a 3MF's prints can go back into it), else why not. */
+function printJob(): { source: Source; parts: PrintPart[] } | string {
+  const used = parts.filter((p) => !p.edit.removed);
+  const sources = [...new Set(used.map((p) => p.source))];
+  if (sources.length !== 1 || sources[0].kind !== "3mf" || used.some((p) => !p.members)) return "A 3MF can be written when every part comes from one 3MF file.";
+  const source = sources[0];
+  const bodies = drawingOf(source).drawing?.bodies ?? [];
+  const byName = new Map(bodies.map((b) => [b.name, b]));
+  return {
+    source,
+    parts: used.map((p) => ({
+      id: p.part.id,
+      bodies: p.members!.map((m) => { const b = byName.get(m.layers[0])!; return { item: b.item!, object: b.object!, plate: b.plate, move: m.move! }; }),
+    })),
+  };
+}
+$("nest3mf").addEventListener("click", () => {
+  if (!best) return;
+  const pj = printJob();
+  if (typeof pj === "string") { $("nestsaid").textContent = pj; return; }
+  try {
+    const bytes = fromBase64(pj.source.text);
+    const bed = bedOf(bytes)?.bed ?? { x: 0, y: 0, width: job.sheet.width, height: job.sheet.height };
+    importOf(pj.source);
+    const mmPerUnit = pj.source.options!.mmPerUnit;
+    const w = write3mf(bytes, mmPerUnit, pj.parts, best.layout.placements, bed);
+    const blob = new Blob([w.bytes as Uint8Array<ArrayBuffer>], { type: "model/3mf" });
+    const a = el("a", { href: URL.createObjectURL(blob), download: `${fileBase()} nested.3mf` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    $("nestsaid").textContent = `3MF saved: ${plural(best.sheets, "plate")} nested` + (w.plates > best.sheets ? `, then ${plural(w.plates - best.sheets, "plate")} of what wasn't in the job or didn't fit` : "") +
+      (w.clones ? `; ${plural(w.clones, "copy", "copies")} added` : "") + ". Open it in Bambu Studio or OrcaSlicer and slice.";
   } catch (e) { $("nestsaid").textContent = (e as Error).message; }
 });
 $("nestjson").addEventListener("click", () => download(`${fileBase()}.json`, JSON.stringify(toExport(job, parts)), "application/json"));
