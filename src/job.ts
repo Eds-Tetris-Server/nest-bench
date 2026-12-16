@@ -44,6 +44,8 @@ export interface Job {
   grain?: "width" | "height";
   partsInHoles: boolean;
   maxSheets?: number;
+  /** Its job type's id (defaults.ts); none: guessed from its files. */
+  type?: string;
   /** false: all materials on the same sheets (default: each material on its own, when the parts have several). */
   byMaterial?: boolean;
   /** No-go zones of the job's own (from a nest-layout export opened into it), as it gave them. */

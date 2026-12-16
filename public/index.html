@@ -17,7 +17,8 @@
   <header>
     <div class="inside">
       <h1><img src="logo/spunwave-seal.svg" width="28" height="28" alt="Spunwave">nest-bench</h1>
-      <label class="jobname">Job <input id="jobname" type="text" spellcheck="false" autocomplete="off"></label>
+      <span class="jobname"><label>Job <input id="jobname" type="text" spellcheck="false" autocomplete="off"></label>
+        <button id="newjob" title="Start a new job (this one is kept in Saved jobs)">New</button></span>
       <button id="manage">Saved jobs</button>
     </div>
   </header>
@@ -49,6 +50,7 @@
     <section id="sheetsec" aria-labelledby="sheethead">
       <h2 id="sheethead">Sheet</h2>
       <div class="fields">
+        <label class="wide">Job type <select id="jobtype" title="What the job is made with: its defaults fill in what the files don't say"></select></label>
         <label>Width, mm <input id="sw" type="number" min="1" step="any"></label>
         <label>Height, mm <input id="sh" type="number" min="1" step="any"></label>
         <label>Margin, mm <input id="sm" type="number" min="0" step="any"></label>
@@ -56,8 +58,11 @@
         <label>Grain <select id="sg" title="Parts then lie with their drawn width along the grain, unless a part says otherwise"><option value="">none</option><option value="width">along the width</option><option value="height">along the height</option></select></label>
         <label>Sheets at most <input id="smax" type="number" min="1" step="1" placeholder="no limit"></label>
         <label class="check"><input id="sholes" type="checkbox"> Parts in holes</label>
-        <label class="check" id="sbymatl" hidden><input id="sbymat" type="checkbox"> Each material on its own sheets</label>
+        <label class="check" id="sbymatl" hidden><input id="sbymat" type="checkbox"> Each material and thickness on its own sheets</label>
       </div>
+      <p class="defaults small"><button type="button" class="linkish" id="defsave"></button>
+        <button type="button" class="linkish" id="defuse"></button>
+        <button type="button" class="linkish" id="typeremove" hidden>Remove this type</button> <span id="defsaid" role="status"></span></p>
       <p class="stock" id="stock" hidden><span id="stocknote"></span> <button type="button" class="linkish" id="stockclear">Start on a new sheet instead</button></p>
       <details id="library">
         <summary>Sheet library <span class="small" id="librarycount"></span></summary>
@@ -69,28 +74,36 @@
     <section id="nest" aria-labelledby="nesthead2">
       <div class="toolbar">
         <h2 id="nesthead2">Layout</h2>
-        <button type="button" class="button" id="nestgo">Nest</button>
+        <span class="row">
+          <label id="sheets" hidden>View <select id="which"></select></label>
+          <button type="button" id="neststop" hidden>Stop</button>
+          <button type="button" class="button" id="nestgo">Nest</button>
+        </span>
       </div>
+      <div class="nestscroll">
       <figure id="blank" class="nestview"></figure>
       <p class="problem" id="nestproblem" role="alert" hidden></p>
-      <section class="card" id="nestcard" aria-labelledby="nesthead" hidden>
-        <div class="busy">
-          <span class="spinner" aria-hidden="true"></span>
-          <div>
-            <p id="nesthead"></p>
-            <p class="small" id="neststate"></p>
-          </div>
-          <button type="button" id="neststop">Stop</button>
-        </div>
+      <section class="card" id="nestcard" aria-label="The layout" hidden>
         <div class="body">
           <details id="nestlive">
             <summary>Watch it work</summary>
             <p class="small livestate" id="nestlivestate" aria-live="off"></p>
             <figure class="view nestview live" id="nestliveview"></figure>
           </details>
-          <div id="sheets" class="row" hidden><label>View <select id="which"></select></label></div>
           <figure class="view nestview" id="nestview"></figure>
           <ul class="nestmissing" id="nestmissing" hidden></ul>
+        </div>
+      </section>
+      </div>
+      <div class="nestbar" id="nestbar" hidden>
+        <div class="busy">
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <p id="nesthead"></p>
+            <p class="small" id="neststate"></p>
+          </div>
+        </div>
+        <div class="actions">
           <div class="row ascut">
             <label>Save <select id="cutsheet"></select> as cut</label>
             <button type="button" class="button" id="cutsave">Save to library</button>
@@ -104,7 +117,7 @@
             <span class="small" id="nestsaid" role="status"></span>
           </div>
         </div>
-      </section>
+      </div>
     </section>
 
   </main>

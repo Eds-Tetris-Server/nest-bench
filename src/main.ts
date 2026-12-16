@@ -3,7 +3,8 @@
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best, Layout } from "nest-pack";
-import { groupExport, joinedExport, joinLayouts, materialGroups } from "./groups.ts";
+import { groupExport, joinedExport, joinLayouts, nestGroups, partGroups } from "./groups.ts";
+import { BUILT_IN, type JobType, applyDefaults, defaultsOf, hasPrints, loadTypes, newTypeId, sameAs, saveTypes, typeOf, usedType } from "./defaults.ts";
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
@@ -25,7 +26,13 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
 const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const mm = (v: number) => (Math.round(v * 100) / 100).toLocaleString("en-US");
 
-let job: Job = newJob();
+/** A new job, with the defaults of the cutting type used last (a first print switches it to a printing type). */
+function freshJob(): Job {
+  const j = newJob();
+  applyDefaults(j, typeOf(j).defaults);
+  return j;
+}
+let job: Job = freshJob();
 let parts: JobPart[] = [];
 
 const workspace = document.querySelector("main")!;
@@ -47,6 +54,7 @@ function changed(what: { sources?: boolean; parts?: boolean } = { parts: true })
   parts = jobParts(job);
   if (what.sources) renderSources(); else updateSources();
   renderParts();
+  renderDefaults();
   showResultState();
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(save, 400);
@@ -82,14 +90,16 @@ async function addFiles(files: FileList | File[]) {
       } else {
         const { error } = drawingOf(s);
         if (error) throw new Error(`${f.name}: ${error}`);
-        // a slicer project's bed is the sheet (its no-go corner too), when it is the job's first file
-        if (s.kind === "3mf" && !job.sources.length) {
-          const b = bedOf(fromBase64(s.text));
-          if (b) {
-            job.sheet = { width: b.bed.width, height: b.bed.height, margin: 1 };
-            job.keepOut = b.exclude.length >= 3 ? [{ outline: b.exclude.flatMap((p) => [p.x - b.bed.x, p.y - b.bed.y, 0]) }] : undefined;
-            renderSheet();
+        // the first file sets the job's type (a print: a printing type), with its defaults unless the type was
+        // chosen or the sheet set by hand; a slicer project's bed is the sheet
+        if (!job.sources.length) {
+          if (!job.type) {
+            const was = typeOf(job), now = typeOf({ ...job, sources: [s] });
+            if (now.id !== was.id && sameAs(job, was.defaults)) applyDefaults(job, now.defaults);
+            job.type = sameAs(job, now.defaults) ? now.id : was.id;
           }
+          if (s.kind === "3mf") applyBed(s);
+          renderSheet();
         }
       }
       if (job.name === "New job" && !job.sources.length) { job.name = f.name.replace(/\.[^.]*$/, ""); $<HTMLInputElement>("jobname").value = job.name; }
@@ -368,30 +378,79 @@ function renderParts() {
     $("blank").append(el("p", { className: "small" }, parts.length ? "Choose Nest to arrange the parts." : "Open files or drop them anywhere to begin."));
   }
   meshRows = next;
+  // by group (material, thickness), each under its own heading, when there are several
+  const groups = partGroups(parts);
+  let ordered: HTMLTableRowElement[] = rows;
+  if (groups.length > 1) {
+    const rowOf = new Map(parts.map((p, i) => [p, rows[i]]));
+    ordered = groups.flatMap((g) => {
+      const head = el("th", { colSpan: 7 });
+      if (g.material) {
+        const sw = el("span", { className: "swatch" + (g.material.colour ? "" : " mixed") });
+        if (g.material.colour) sw.style.setProperty("--swatch", g.material.colour);
+        head.append(sw, " ");
+      }
+      head.append(g.label, el("span", { className: "small" }, ` · ${plural(g.parts.length, "part")}, ${plural(g.copies, "copy", "copies")}`));
+      return [el("tr", { className: "grouphead" }, head), ...g.parts.map((p) => rowOf.get(p)!)];
+    });
+  }
   const list = $("partrows");
-  const keep = new Set(rows);
+  const keep = new Set(ordered);
   for (const child of Array.from(list.children)) {
     if (!keep.has(child as HTMLTableRowElement)) child.remove();
   }
   let cursor = list.firstElementChild;
-  for (const row of rows) {
+  for (const row of ordered) {
     if (row === cursor) cursor = cursor.nextElementSibling;
     else list.insertBefore(row, cursor);
   }
   $("partlist").hidden = !parts.length;
-  const materials = new Set(parts.filter((p) => p.part.copies > 0).map((p) => p.material?.name ?? ""));
-  $("sbymatl").hidden = materials.size < 2;
-  $("sbymatl").title = `${plural(materials.size, "material")}: ${[...materials].map((m) => m || "none").join(", ")}`;
   const used = parts.filter((p) => p.part.copies > 0);
+  const usedGroups = partGroups(used);
+  $("sbymatl").hidden = usedGroups.length < 2;
+  $("sbymatl").title = `${plural(usedGroups.length, "group")}: ${usedGroups.map((g) => g.label).join("; ")}`;
   const ts = [...new Set(used.filter((p) => p.part.t !== undefined).map((p) => Math.round(p.part.t! * 100) / 100))].sort((a, b) => a - b);
   $("partsum").textContent = parts.length ? `${plural(used.length, "part")}, ${plural(used.reduce((n, p) => n + p.part.copies, 0), "copy", "copies")} to nest.` +
-    (ts.length > 1 ? ` They are not all one thickness (${ts.map(mm).join(", ")} mm): one sheet is one thickness, so leave some out.` : "") : "";
+    (ts.length > 1 && !nestGroups(job, parts).length ? ` They are not all one thickness (${ts.map(mm).join(", ")} mm): one sheet is one thickness, so leave some out.` : "") : "";
 }
 
 // ---------------------------------------------------------------- the sheet
 
 const sheetInputs = { sw: "width", sh: "height", sm: "margin" } as const;
+/** A slicer project's bed as the sheet, its no-go corner too (the margin stays the job's). */
+function applyBed(s: Source | undefined = job.sources.find((x) => x.kind === "3mf")) {
+  const b = s && bedOf(fromBase64(s.text));
+  if (!b) return;
+  job.sheet = { ...job.sheet, width: b.bed.width, height: b.bed.height };
+  job.keepOut = b.exclude.length >= 3 ? [{ outline: b.exclude.flatMap((p) => [p.x - b.bed.x, p.y - b.bed.y, 0]) }] : undefined;
+}
+
+/** The layout and its bar (status, saving, downloads) shown or not. */
+function showCard(on: boolean) {
+  $("nestcard").hidden = !on;
+  $("nestbar").hidden = !on;
+  if (!on) { $("sheets").hidden = true; $("neststop").hidden = true; }
+}
+
+const hasBed = () => job.sources.some((s) => s.kind === "3mf");
+
+/** The job type picker and its defaults line. */
+function renderDefaults() {
+  const types = loadTypes(), t = typeOf(job, types);
+  const sel = $<HTMLSelectElement>("jobtype");
+  sel.replaceChildren(...types.map((x) => el("option", { value: x.id, textContent: x.name })), el("option", { value: "+", textContent: "New type…" }));
+  sel.value = t.id;
+  const same = sameAs(job, t.defaults, hasBed());
+  $("defsave").textContent = `Save as ${t.name} defaults`;
+  $("defuse").textContent = `Use the ${t.name} defaults`;
+  $("defsave").hidden = same;
+  $("defuse").hidden = same;
+  $("typeremove").hidden = types.length < 2 || BUILT_IN.some((x) => x.id === t.id);
+}
+
 function renderSheet() {
+  renderDefaults();
+  renderLibrary();
   for (const [id, k] of Object.entries(sheetInputs)) $<HTMLInputElement>(id).value = String(job.sheet[k]);
   $<HTMLInputElement>("sd").value = String(job.distance);
   $<HTMLSelectElement>("sg").value = job.grain ?? "";
@@ -402,7 +461,7 @@ function renderSheet() {
 for (const [id, k] of Object.entries(sheetInputs)) {
   $<HTMLInputElement>(id).addEventListener("input", (e) => {
     const v = +(e.target as HTMLInputElement).value;
-    if (Number.isFinite(v) && (e.target as HTMLInputElement).value !== "") { job.sheet[k] = v; changed(); }
+    if (Number.isFinite(v) && (e.target as HTMLInputElement).value !== "") { job.sheet[k] = v; changed(); if (k !== "margin") renderLibrary(); }
   });
 }
 $<HTMLInputElement>("sd").addEventListener("input", (e) => { const v = (e.target as HTMLInputElement).value; if (v !== "" && +v >= 0) { job.distance = +v; changed(); } });
@@ -410,6 +469,50 @@ $<HTMLSelectElement>("sg").addEventListener("change", (e) => { const v = (e.targ
 $<HTMLInputElement>("sbymat").addEventListener("change", (e) => { job.byMaterial = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("smax").addEventListener("input", (e) => { const v = Math.round(+(e.target as HTMLInputElement).value); job.maxSheets = v >= 1 ? v : undefined; changed(); });
 $<HTMLInputElement>("sholes").addEventListener("change", (e) => { job.partsInHoles = (e.target as HTMLInputElement).checked; changed(); });
+/** The type's defaults onto the job (a 3MF's bed keeps the size). */
+function useType(t: JobType) {
+  job.type = t.id;
+  usedType(t);
+  applyDefaults(job, t.defaults);
+  applyBed();
+  renderSheet(); changed();
+}
+$<HTMLSelectElement>("jobtype").addEventListener("change", (e) => {
+  const sel = e.target as HTMLSelectElement, types = loadTypes();
+  $("defsaid").textContent = "";
+  if (sel.value === "+") {
+    const name = prompt("Name of the new job type (it starts with this job's settings):")?.trim();
+    if (!name) { renderDefaults(); return; }
+    const d = defaultsOf(job);
+    if (hasBed()) d.sheet = { ...d.sheet, ...{ width: typeOf(job, types).defaults.sheet.width, height: typeOf(job, types).defaults.sheet.height } };
+    const t: JobType = { id: newTypeId(name, types), name, prints: hasPrints(job), defaults: d };
+    saveTypes([...types, t]);
+    job.type = t.id; usedType(t);
+    renderSheet(); changed();
+    return;
+  }
+  const t = types.find((x) => x.id === sel.value);
+  if (t) useType(t);
+});
+$("defsave").addEventListener("click", () => {
+  const types = loadTypes(), t = typeOf(job, types);
+  const d = defaultsOf(job);
+  // a 3MF's bed isn't kept as the size: its own bed sets it each time
+  if (hasBed()) d.sheet = { ...d.sheet, width: t.defaults.sheet.width, height: t.defaults.sheet.height };
+  t.defaults = d;
+  saveTypes(types);
+  job.type = t.id; usedType(t);
+  $("defsaid").textContent = `New ${t.name} jobs start with these${hasBed() ? " (a 3MF's own bed still sets the size)" : ""}.`;
+  renderSheet();
+});
+$("defuse").addEventListener("click", () => { $("defsaid").textContent = ""; useType(typeOf(job)); });
+$("typeremove").addEventListener("click", () => {
+  const types = loadTypes(), t = typeOf(job, types);
+  if (!confirm(`Remove the job type "${t.name}"? Jobs of this type keep their settings.`)) return;
+  saveTypes(types.filter((x) => x.id !== t.id));
+  delete job.type;
+  renderSheet(); changed();
+});
 $<HTMLInputElement>("jobname").addEventListener("input", (e) => { job.name = (e.target as HTMLInputElement).value || "Untitled"; changed(); });
 
 // ---------------------------------------------------------------- nesting
@@ -421,7 +524,7 @@ let started = 0, tries = 0, ended = "", timer = 0;
 let latest: Frame | null = null, drawQueued = false;
 
 /** What a layout was made for: the job's export, and whether each material had its own sheets. */
-const resultKey = () => exportKey(toExport(job, parts)) + (materialGroups(job, parts).length ? " by material" : "");
+const resultKey = () => exportKey(toExport(job, parts)) + (nestGroups(job, parts).length ? " by material" : "");
 const exportKey = (e: ExportData) => { const t = JSON.stringify(e); let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return `${t.length}:${h.toString(16)}`; };
 
 function createWorker() {
@@ -444,12 +547,26 @@ function showState() {
     const placed = best.layout.placements.length;
     head = `${placed === total ? "All" : `${placed} of`} ${plural(total, "copy", "copies")} on ${plural(best.sheets, "sheet")}`;
   }
-  const groups = best && job.result?.names?.length ? new Set(job.result.names).size : 0;
-  $("nesthead").textContent = head + (groups > 1 ? `, ${plural(groups, "material")} apart` : "");
+  const groups = best ? new Set(sheetNames).size : 0;
+  $("nesthead").textContent = head + (groups > 1 ? `, ${plural(groups, "group")} apart` : "");
   const use = best?.efficiency !== undefined ? `${Math.round(best.efficiency * 100)}% packed. ` : "";
   $("neststate").textContent = use + (started ? `${plural(tries, "try", "tries")} in ${seconds} s.\n` : "\n") + (ended || "Press Stop when it is good enough.");
-  $("nestcard").classList.toggle("finished", !!ended);
-  $("neststop").hidden = !!ended;
+  $("nestbar").classList.toggle("finished", !!ended);
+  $("neststop").hidden = !run;
+}
+
+/** Each sheet's group (material, thickness) when the job was nested by group; empty otherwise. */
+let sheetNames: string[] = [];
+
+/** The groups' runs of sheets, in order. */
+function sheetGroups(): { label: string; from: number; to: number }[] {
+  const out: { label: string; from: number; to: number }[] = [];
+  sheetNames.forEach((label, i) => {
+    const last = out[out.length - 1];
+    if (last && last.label === label && last.to === i - 1) last.to = i;
+    else out.push({ label, from: i, to: i });
+  });
+  return out.length > 1 ? out : [];
 }
 
 // Keep titles in screen pixels and crop the reserved title space out of the SVG.
@@ -462,7 +579,7 @@ function drawSheets(id: string, markup: string, first = 0) {
     const [x, y, width, height] = [sheet.x, sheet.y, sheet.width, sheet.height].map((v) => v.baseVal.value);
     const pad = Math.max(width, height) * 0.008;
     drawing.setAttribute("viewBox", [x-pad, y-pad, width+2*pad, height+2*pad].join(" "));
-    const title = "Sheet " + (first + i + 1);
+    const title = "Sheet " + (first + i + 1) + (id === "nestview" && sheetNames[first + i] ? ` · ${sheetNames[first + i]}` : "");
     drawing.setAttribute("aria-label", title);
     drawing.before(el("figcaption", {}, title));
   });
@@ -471,7 +588,10 @@ const cutSheet = $<HTMLSelectElement>("cutsheet");
 const which = $<HTMLSelectElement>("which");
 function selectSheet() {
   $("nestview").querySelectorAll("svg").forEach((svg, i) => {
-    const hide = which.value !== "" && i !== +which.value;
+    // "" all; "3" one sheet; "2-4" a group's sheets
+    const [x, y] = which.value.split("-");
+    const a = which.value ? +x : 0, b = which.value ? +(y ?? x) : Infinity;
+    const hide = i < a || i > b;
     svg.toggleAttribute("hidden", hide);
     svg.previousElementSibling?.toggleAttribute("hidden", hide);
   });
@@ -484,9 +604,11 @@ function showBest() {
   best.efficiency = lastSheetUse(data, check.placed)?.efficiency;
   drawSheets("nestview", svg(data, check.placed, best.sheets, 0, { lying: true }));
   const shown = which.value;
+  const range = (a: number, b: number) => (a === b ? `sheet ${a + 1}` : `sheets ${a + 1}–${b + 1}`);
   which.replaceChildren(el("option", { value: "", textContent: "All sheets" }),
-    ...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: "Sheet " + (i + 1) })));
-  which.value = +shown < best.sheets ? shown : "";
+    ...sheetGroups().map((g) => el("option", { value: `${g.from}-${g.to}`, textContent: `${g.label} (${range(g.from, g.to)})` })),
+    ...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: "Sheet " + (i + 1) + (sheetNames[i] ? ` · ${sheetNames[i]}` : "") })));
+  which.value = [...which.options].some((o) => o.value === shown) ? shown : "";
   $("sheets").hidden = best.sheets < 2;
   selectSheet();
   const list = $("nestmissing");
@@ -500,7 +622,7 @@ function showBest() {
   $<HTMLButtonElement>("nest3mf").disabled = !!check.problems.length;
   const selected = cutSheet.value;
   cutSheet.replaceChildren(el("option", { value: "last", textContent: "Last sheet" }),
-    ...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: `Sheet ${i + 1}` })));
+    ...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: `Sheet ${i + 1}${sheetNames[i] ? ` · ${sheetNames[i]}` : ""}` })));
   if (selected !== "" && +selected < best.sheets) cutSheet.value = selected;
   $<HTMLButtonElement>("cutsave").disabled = !!check.problems.length;
 }
@@ -515,7 +637,7 @@ function startRun() {
   stopRun();
   $("nestproblem").hidden = true;
   const e = toExport(job, parts);
-  const groups = materialGroups(job, parts);
+  const groups = nestGroups(job, parts);
   const exports = groups.length ? groups.map((g, k) => groupExport(job, g, k === 0)) : [e];
   let error = e.parts.length ? undefined : "There are no parts to nest: add some files.";
   const datas: ExportData[] = [];
@@ -542,7 +664,7 @@ function startRun() {
   $("nestsaid").textContent = "";
   $("cutsaid").textContent = "";
   for (const id of ["nestdxf", "nestlayout", "nest3mf"]) $<HTMLButtonElement>(id).disabled = true;
-  $("nestcard").hidden = false;
+  showCard(true);
   const can = canWatch();
   $("nestliveview").innerHTML = "";
   $("nestlivestate").textContent = can ? (groups.length ? `Starting (watching ${groups[0].material?.name || "the first material"})...` : "Starting...") : "Watching needs WebAssembly, which is off in this browser.";
@@ -553,16 +675,16 @@ function startRun() {
   const cores = navigator.hardwareConcurrency || 4;
   const workers = groups.length ? Math.max(2, Math.floor(Math.min(16, cores - 1) / groups.length)) : undefined;
   const bests: (Best | null)[] = datas.map(() => null), triesOf = datas.map(() => 0);
-  let names: string[] = [];
+  sheetNames = [];
   const onBest = (k: number, b: Best) => {
     bests[k] = b; triesOf[k] = b.tries; tries = triesOf.reduce((a, t) => a + t, 0);
     if (groups.length) {
       const j = joinLayouts(groups, bests, data!.settings as Layout["settings"]);
-      names = j.names;
+      sheetNames = j.names;
       best = { layout: j.layout, sheets: j.sheets, tries, tooBig: bests.flatMap((x) => x?.tooBig ?? []) };
     } else best = b;
     showBest(); showState();
-    job.result = { layout: best.layout, sheets: best.sheets, efficiency: best.efficiency, madeFor, at: Date.now(), ...(names.length ? { names } : {}) };
+    job.result = { layout: best.layout, sheets: best.sheets, efficiency: best.efficiency, madeFor, at: Date.now(), ...(sheetNames.length ? { names: sheetNames } : {}) };
     clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1000);
   };
   const handles = datas.map((d, k) => startNesting(d, {
@@ -643,7 +765,7 @@ $("nest3mf").addEventListener("click", () => {
     const bed = bedOf(bytes)?.bed ?? { x: 0, y: 0, width: job.sheet.width, height: job.sheet.height };
     importOf(pj.source);
     const mmPerUnit = pj.source.options!.mmPerUnit;
-    const w = write3mf(bytes, mmPerUnit, pj.parts, best.layout.placements, bed, job.result?.names ?? []);
+    const w = write3mf(bytes, mmPerUnit, pj.parts, best.layout.placements, bed, sheetNames);
     downloadBytes(`${fileBase()} nested.3mf`, w.bytes, "model/3mf");
     $("nestsaid").textContent = `3MF saved: ${plural(best.sheets, "plate")} nested` + (w.plates > best.sheets ? `, then ${plural(w.plates - best.sheets, "plate")} of what wasn't in the job or didn't fit` : "") +
       (w.clones ? `; ${plural(w.clones, "copy", "copies")} added` : "") + ". Open it in Bambu Studio or OrcaSlicer and slice.";
@@ -655,17 +777,18 @@ $("nestlayout").addEventListener("click", () => { if (best) download(`${fileBase
 /** A saved job's last layout, shown as it was (when the job is still the same). */
 function showSaved() {
   stopRun();
-  data = null; best = null; ended = "";
-  $("nestcard").hidden = true;
+  data = null; best = null; ended = ""; sheetNames = [];
+  showCard(false);
   $("cutsaid").textContent = "";
   if (!job.result) return;
   if (resultKey() !== job.result.madeFor) return;
-  const parsed = parseExport(materialGroups(job, parts).length ? joinedExport(job, parts) : toExport(job, parts));
+  const parsed = parseExport(nestGroups(job, parts).length ? joinedExport(job, parts) : toExport(job, parts));
   if (!parsed.data) return;
   data = parsed.data;
   best = { layout: job.result.layout, sheets: job.result.sheets, tries: 0, tooBig: [] };
+  sheetNames = job.result.names ?? [];
   started = 0; ended = `Saved ${new Date(job.result.at).toLocaleString()}.`;
-  $("nestcard").hidden = false;
+  showCard(true);
   showBest(); showState();
 }
 
@@ -707,13 +830,18 @@ $("cutsave").addEventListener("click", async () => {
 async function renderLibrary() {
   let sheets: StockSheet[] = [];
   try { sheets = await listSheets(); } catch { /* (no IndexedDB) */ }
-  $("librarycount").textContent = sheets.length ? `(${sheets.length})` : "(empty)";
+  // a library sheet fits this job when it is the job's sheet size: the others are greyed out, after the ones that fit
+  const fits = (s: StockSheet) => Math.abs(s.width - job.sheet.width) < 0.5 && Math.abs(s.height - job.sheet.height) < 0.5;
+  sheets = [...sheets.filter(fits), ...sheets.filter((s) => !fits(s))];
+  const fitting = sheets.filter(fits).length;
+  $("librarycount").textContent = sheets.length ? `(${fitting === sheets.length ? sheets.length : `${fitting} of ${sheets.length} this size`})` : "(empty)";
   $("libitems").replaceChildren(...sheets.map((s) => {
     const pic = el("div");
     pic.innerHTML = sheetSvg(s.width, s.height, s.keepOut);
     const name = el("input", { type: "text", value: s.name, spellcheck: false });
     name.addEventListener("change", async () => { s.name = name.value || s.name; await saveSheet(s); if (job.stock?.id === s.id) { job.stock.name = s.name; showStock(); } });
-    const use = el("button", { type: "button", className: "button", textContent: "Start this job on it" });
+    const use = el("button", { type: "button", className: "button", textContent: "Start this job on it", disabled: !fits(s),
+      title: fits(s) ? "" : `Not this job's sheet size (${mm(job.sheet.width)} × ${mm(job.sheet.height)} mm)` });
     use.addEventListener("click", () => {
       job.stock = { id: s.id, name: s.name, keepOut: s.keepOut };
       job.sheet = { width: s.width, height: s.height, margin: s.margin };
@@ -727,7 +855,7 @@ async function renderLibrary() {
       await deleteSheet(s.id);
       renderLibrary();
     });
-    return el("div", { className: `libitem${job.stock?.id === s.id ? " current" : ""}` }, pic, name,
+    return el("div", { className: `libitem${job.stock?.id === s.id ? " current" : ""}${fits(s) ? "" : " unfit"}` }, pic, name,
       el("p", { className: "small", textContent: `${mm(s.width)} × ${mm(s.height)} mm · ${Math.round((1 - s.used) * 100)}% left · cut for ${s.jobs.join(", ")}` }),
       el("div", { className: "row" }, use, del));
   }));
@@ -752,7 +880,7 @@ async function renderJobs() {
     del.addEventListener("click", async () => {
       if (!confirm(`Delete the job "${j.name}" from this browser?`)) return;
       await deleteJob(j.id);
-      if (j.id === job.id) { job = newJob(); load(); }
+      if (j.id === job.id) { job = freshJob(); load(); }
       renderJobs();
     });
     return el("li", { className: j.id === job.id ? "current" : "" }, open, " ",
@@ -774,7 +902,7 @@ function load() {
   jobsDialog.close();
   which.value = "";
   cutSheet.replaceChildren();
-  $("nestcard").hidden = true;
+  showCard(false);
   $("nestproblem").hidden = true;
   $("nestliveview").replaceChildren();
   $("nestlivestate").textContent = "";
@@ -796,7 +924,14 @@ async function restore(bytes: Uint8Array) {
   $("jobsnote").textContent = `${plural(jobs, "job")} and ${plural(sheets, "library sheet")} opened from the backup.`;
 }
 
-$("jobnew").addEventListener("click", () => { job = newJob(); load(); });
+async function startNew() {
+  clearTimeout(saveTimer);
+  if (job.sources.length) await save();
+  job = freshJob(); load();
+  $<HTMLInputElement>("jobname").select();
+}
+$("jobnew").addEventListener("click", startNew);
+$("newjob").addEventListener("click", startNew);
 $("jobbackup").addEventListener("click", async () => {
   try { downloadBytes(`nest-bench backup ${new Date().toISOString().slice(0, 10)}.zip`, await backup(), "application/zip"); }
   catch (e) { $("jobsnote").textContent = `Could not make the backup: ${(e as Error).message}`; }

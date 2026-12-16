@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { strFromU8, unzipSync } from "fflate";
 import { checkLayout, parseExport, type Layout } from "nest-pack";
 import { newJob, sourceFrom, jobParts, toExport } from "../src/job.ts";
-import { groupExport, joinedExport, joinLayouts, materialGroups } from "../src/groups.ts";
+import { groupExport, joinedExport, joinLayouts, nestGroups } from "../src/groups.ts";
 import { bedOf, write3mf } from "../src/export/threemf.ts";
 import { drawingOf } from "../src/job.ts";
 import { project } from "./helpers.ts";
@@ -15,7 +15,7 @@ test("nest by material: one export per filament, joined into one layout that nes
   const bytes = project(true);
   job.sources.push(sourceFrom("colours.3mf", bytes));
   const parts = jobParts(job);
-  const groups = materialGroups(job, parts);
+  const groups = nestGroups(job, parts);
   assert.equal(groups.length, 3);
   // each material nested alone: here one copy each, at the margin
   const layouts = groups.map((g, k) => {
@@ -43,6 +43,6 @@ test("nest by material: one export per filament, joined into one layout that nes
   assert.deepEqual(plateNames, j.names);
   // one material, or switched off: nested whole
   job.byMaterial = false;
-  assert.equal(materialGroups(job, parts).length, 0);
+  assert.equal(nestGroups(job, parts).length, 0);
   assert.equal(toExport(job, parts).settings.maxSheets, 1);
 });

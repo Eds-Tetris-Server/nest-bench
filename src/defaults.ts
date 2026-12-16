@@ -1,0 +1,91 @@
+// Job types: Laser cut, CNC, Printed, and any the user adds. Each keeps the defaults a job of its kind starts with,
+// for what the files don't say (sheet, margin, gap, ...); a slicer 3MF's bed still sets the sheet's size and no-go
+// zone. A job's type is guessed from its files (prints: a printing type; else the cutting type used last) and can be
+// changed. Kept in this browser (localStorage).
+import type { Job } from "./job.ts";
+
+export interface Defaults {
+  sheet: { width: number; height: number; margin: number };
+  distance: number;
+  partsInHoles: boolean;
+  grain?: "width" | "height";
+  maxSheets?: number;
+  byMaterial?: boolean;
+}
+
+export interface JobType { id: string; name: string; prints: boolean; defaults: Defaults }
+
+export const BUILT_IN: JobType[] = [
+  { id: "laser", name: "Laser cut", prints: false, defaults: { sheet: { width: 1000, height: 600, margin: 5 }, distance: 2, partsInHoles: true } },
+  { id: "cnc", name: "CNC", prints: false, defaults: { sheet: { width: 2440, height: 1220, margin: 10 }, distance: 8, partsInHoles: true } },
+  { id: "print", name: "Printed", prints: true, defaults: { sheet: { width: 256, height: 256, margin: 1 }, distance: 5, partsInHoles: true } },
+];
+
+const PRINTS = new Set(["stl", "obj", "3mf"]);
+export const isPrint = (kind: string) => PRINTS.has(kind);
+export const hasPrints = (job: Job) => job.sources.some((s) => PRINTS.has(s.kind));
+
+/** The job's settings that defaults keep. */
+export function defaultsOf(job: Job): Defaults {
+  const d: Defaults = { sheet: { ...job.sheet }, distance: job.distance, partsInHoles: job.partsInHoles };
+  if (job.grain) d.grain = job.grain;
+  if (job.maxSheets) d.maxSheets = job.maxSheets;
+  if (job.byMaterial === false) d.byMaterial = false;
+  return d;
+}
+
+export function applyDefaults(job: Job, d: Defaults) {
+  job.sheet = { ...d.sheet };
+  job.distance = d.distance;
+  job.partsInHoles = d.partsInHoles;
+  if (d.grain) job.grain = d.grain; else delete job.grain;
+  if (d.maxSheets) job.maxSheets = d.maxSheets; else delete job.maxSheets;
+  if (d.byMaterial === false) job.byMaterial = false; else delete job.byMaterial;
+}
+
+/** Whether the job's settings are these (nothing changed by hand); with a bed, its size doesn't count. */
+export function sameAs(job: Job, d: Defaults, bed = false): boolean {
+  const mine = defaultsOf(job), theirs: Defaults = { ...d, sheet: { ...d.sheet } };
+  if (bed) { theirs.sheet.width = mine.sheet.width; theirs.sheet.height = mine.sheet.height; }
+  const norm = (x: Defaults) => JSON.stringify([x.sheet.width, x.sheet.height, x.sheet.margin, x.distance, x.partsInHoles, x.grain ?? "", x.maxSheets ?? 0, x.byMaterial !== false]);
+  return norm(mine) === norm(theirs);
+}
+
+// ---------------------------------------------------------------- kept in this browser
+
+const TYPES = "nest-bench job types", LAST_CUT = "nest-bench last cutting type";
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* not kept */ } },
+};
+
+const valid = (t: JobType) => t && typeof t.id === "string" && typeof t.name === "string" && t.defaults?.sheet?.width > 0 &&
+  t.defaults.sheet.height > 0 && t.defaults.sheet.margin >= 0 && t.defaults.distance >= 0;
+
+export function loadTypes(): JobType[] {
+  try {
+    const kept = JSON.parse(store.get(TYPES) ?? "null") as JobType[] | null;
+    if (Array.isArray(kept)) { const ok = kept.filter(valid); if (ok.length) return ok; }
+  } catch { /* the built-in ones */ }
+  return structuredClone(BUILT_IN);
+}
+
+export function saveTypes(types: JobType[]) { store.set(TYPES, JSON.stringify(types)); }
+
+/** The job's type: its own when it has one, else guessed from its files. */
+export function typeOf(job: Job, types = loadTypes()): JobType {
+  const own = types.find((t) => t.id === job.type);
+  if (own) return own;
+  if (hasPrints(job)) return types.find((t) => t.prints) ?? types[0];
+  const last = store.get(LAST_CUT);
+  return types.find((t) => t.id === last && !t.prints) ?? types.find((t) => !t.prints) ?? types[0];
+}
+
+export function usedType(t: JobType) { if (!t.prints) store.set(LAST_CUT, t.id); }
+
+export function newTypeId(name: string, types: JobType[]): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "type";
+  let id = base, k = 2;
+  while (types.some((t) => t.id === id)) id = `${base}-${k++}`;
+  return id;
+}

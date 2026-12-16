@@ -23,3 +23,14 @@ so importing a fixed layout alone leaves “Allow flip” off without assuming a
 
 Draw the nested parts in their filament's colour and label each sheet with its material. nest-pack's `svg()` colours
 by part; `job.result.names` has each sheet's material (when nested by material).
+
+## Job types and groups (2026-12-16)
+
+- Job types (`src/defaults.ts`): Laser cut, CNC, Printed, and any added with "New type…". Each type keeps defaults for
+  what the files don't give (sheet, margin, gap, parts in holes, grain, sheet limit, groups apart), in this browser.
+  The first file picks the type (prints: Printed; otherwise the cutting type used last); a 3MF's bed still sets the
+  sheet size and no-go corner.
+- Groups (`src/groups.ts`): parts of one material and thickness. The part list is headed by group, each group nests on
+  its own sheets, and View offers each group's sheets as well as single sheets.
+- Layout pane: Stop and View beside Nest; status, Save as cut and downloads in a fixed bar at the bottom.
+- Sheet library: sheets of another size than the job's are greyed out and listed last.

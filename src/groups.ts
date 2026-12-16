@@ -1,24 +1,36 @@
-// Nesting by material: one nest per material (a 3MF's filament), each on sheets of its own, joined into one layout
-// whose sheets come material after material. nest-pack nests one export at a time, so each material gets its own.
+// Nesting by group: parts of one material (a 3MF's filament) and one thickness (a STEP plate's) are a group; each
+// group is nested on sheets of its own, and the layouts are joined into one whose sheets come group after group.
+// nest-pack nests one export at a time, so each group gets its own.
 import type { ExportData, Layout } from "nest-pack";
 import { type Job, type JobPart, toExport } from "./job.ts";
 import type { Material } from "./import/parts.ts";
 
-export interface Group { material?: Material; parts: JobPart[]; copies: number }
+export interface Group { key: string; label: string; material?: Material; t?: number; parts: JobPart[]; copies: number }
 
-/** The job's materials, most copies first (the first gets a partly used sheet, when there is one). One group, or none
- * when the job isn't split: nest it whole. */
-export function materialGroups(job: Job, parts: JobPart[]): Group[] {
-  if (job.byMaterial === false) return [];
-  const used = parts.filter((p) => p.part.copies > 0);
+const round = (t: number) => Math.round(t * 100) / 100;
+const keyOf = (p: JobPart) => `${p.material?.name ?? ""}|${p.part.t !== undefined ? round(p.part.t) : ""}`;
+
+/** The parts by material and thickness, most copies first; parts left out (no copies) count as none. */
+export function partGroups(parts: JobPart[]): Group[] {
   const by = new Map<string, Group>();
-  for (const p of used) {
-    const k = p.material?.name ?? "";
-    const g = by.get(k) ?? { material: p.material, parts: [], copies: 0 };
+  for (const p of parts) {
+    const k = keyOf(p);
+    let g = by.get(k);
+    if (!g) {
+      const t = p.part.t !== undefined ? round(p.part.t) : undefined;
+      const label = [p.material?.name, t !== undefined ? `${t} mm` : ""].filter(Boolean).join(", ") || "No material";
+      by.set(k, (g = { key: k, label, material: p.material, t, parts: [], copies: 0 }));
+    }
     g.parts.push(p); g.copies += p.part.copies;
-    by.set(k, g);
   }
-  const groups = [...by.values()].sort((a, b) => b.copies - a.copies);
+  return [...by.values()].sort((a, b) => b.copies - a.copies);
+}
+
+/** The groups to nest apart, most copies first (the first gets a partly used sheet, when there is one); none when the
+ * job isn't split (one group, or switched off): nest it whole. */
+export function nestGroups(job: Job, parts: JobPart[]): Group[] {
+  if (job.byMaterial === false) return [];
+  const groups = partGroups(parts.filter((p) => p.part.copies > 0));
   return groups.length > 1 ? groups : [];
 }
 
@@ -27,7 +39,7 @@ export function groupExport(job: Job, g: Group, first: boolean): ExportData {
   return toExport(first ? job : { ...job, stock: undefined }, g.parts);
 }
 
-/** The whole job's export as the joined layout is checked against: no sheet limit (each material had its own). */
+/** The whole job's export as the joined layout is checked against: no sheet limit (each group had its own). */
 export function joinedExport(job: Job, parts: JobPart[]): ExportData {
   const e = toExport(job, parts);
   delete e.settings.maxSheets;
@@ -44,7 +56,7 @@ export function joinLayouts(groups: Group[], layouts: ({ layout: Layout; sheets:
     const l = layouts[k];
     if (!l) return;
     for (const p of l.layout.placements) placements.push({ ...p, sheet: p.sheet + at });
-    for (let i = 0; i < l.sheets; i++) names.push(g.material?.name ?? "");
+    for (let i = 0; i < l.sheets; i++) names.push(g.label);
     at += l.sheets;
   });
   return { layout: { settings, placements }, sheets: at, names };

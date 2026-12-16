@@ -66,7 +66,7 @@ input[type="number"] { width: 8.5rem; }
 
 header { background: var(--card); border-bottom: 1px solid var(--line); }
 header .inside { padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
-.jobname { margin-right: auto; }
+.jobname { margin-right: auto; display: flex; align-items: center; gap: .5rem; }
 .jobname input { width: min(16rem, 40vw); font-weight: 600; }
 
 .button { display: inline-block; border: 0; border-radius: .5rem; background: #1651b0; color: var(--on-accent); font: inherit; font-weight: 700;
@@ -220,9 +220,25 @@ nav { display: none; }
   main { grid-template-columns: minmax(0, 1fr); }
   main:not([data-pane=nest]) #nest { display: none; }
   .jobname { order: 3; width: 100%; }
-  .jobname input { width: calc(100% - 2rem); }
+  .jobname label { flex: 1; }
+  .jobname input { width: calc(100% - 2.5rem); }
   footer { font-size: .7rem; }
 }
 .swatch { display: inline-block; width: .8em; height: .8em; border-radius: .2em; vertical-align: -.05em; background: var(--swatch);
   border: 1px solid color-mix(in srgb, var(--text) 40%, transparent); }
 .swatch.mixed { background: conic-gradient(#e01b24, #f8e45c, #2daf98, #3584e4, #e01b24); }
+
+/* the layout pane: toolbar on top, the sheets scrolling, the bar (status, saving, downloads) fixed at the bottom */
+#nest { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+#nest > .toolbar { flex: none; gap: .6rem; }
+#nest > .toolbar .row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; justify-content: flex-end; }
+.nestscroll { flex: 1; min-height: 0; overflow: auto; margin: 0 -1rem; padding: 0 1rem; }
+.nestbar { flex: none; border-top: 1px solid var(--line); background: var(--card); margin: 0 -1rem; padding: .3rem 1rem .6rem; }
+.nestbar .busy { border-bottom: 0; padding: .4rem 0; }
+.nestbar .actions { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; align-items: center; }
+.nestbar .actions .row { margin: 0; }
+.fields .wide { grid-column: span 2; }
+.defaults { margin: .6rem 0 0; display: flex; flex-wrap: wrap; gap: .2rem .8rem; }
+.partlist tr.grouphead { display: block; padding: .9rem 0 .2rem; border-top: 1px solid var(--line); }
+.partlist tr.grouphead th { display: block; text-align: left; font-weight: 700; color: inherit; padding: 0; border: 0; }
+.libgrid .unfit { opacity: .4; }
