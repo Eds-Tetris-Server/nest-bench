@@ -139,13 +139,14 @@ function sourceCard(s: Source): HTMLElement {
   unit.addEventListener("change", () => {
     if (!unit.value) { mmPer.focus(); return; }
     o.mmPerUnit = +unit.value;
+    s.unitsSet = true;
     mmPer.value = String(+o.mmPerUnit.toPrecision(10));
     changed();
   });
-  mmPer.addEventListener("input", () => { if (+mmPer.value > 0) { o.mmPerUnit = +mmPer.value; syncUnit(); changed(); } });
+  mmPer.addEventListener("input", () => { if (+mmPer.value > 0) { o.mmPerUnit = +mmPer.value; s.unitsSet = true; syncUnit(); changed(); } });
   const units = el("div", { className: "row" },
     el("label", {}, "One unit is ", unit), el("label", {}, mmPer, " mm"),
-    el("span", { className: "small", textContent: drawing ? `The file: ${drawing.units.mmPerUnit === null ? "" : `${+drawing.units.mmPerUnit.toPrecision(6)} mm, `}${drawing.units.from}.` : "" }));
+    el("span", { className: "small", textContent: !drawing ? "" : drawing.units.mmPerUnit === null ? `The file doesn't say (${drawing.units.from})` : `From the file: ${+drawing.units.mmPerUnit.toPrecision(6)} mm (${drawing.units.from}).` }));
 
   // layers
   const layers = el("div", { className: "row layers" }, el("span", { textContent: "Layers:" }));
@@ -184,13 +185,22 @@ function updateSources() {
     const mine = parts.filter((p) => p.source === s);
     const copies = mine.reduce((n, p) => n + p.part.copies, 0);
     if (s.kind === "json") {
-      c.summary.textContent = `nest-layout export · ${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}`;
+      let zones = 0;
+      try { zones = (JSON.parse(s.text) as ExportData).settings?.keepOut?.length ?? 0; } catch { /* (said when it was opened) */ }
+      const kept = zones && job.keepOut?.length;
+      c.summary.textContent = `nest-layout export · ${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}` +
+        (zones ? (kept ? ` · ${plural(zones, "no-go zone")}` : ` · its ${plural(zones, "no-go zone")} left out (only a job's first export brings its sheet)`) : "");
       continue;
     }
     const { drawing, error } = drawingOf(s);
     const r = importOf(s);
     if (!drawing || !r) { c.summary.textContent = error || ""; continue; }
     const warn: string[] = [];
+    const unsure = drawing.units.mmPerUnit === null && !s.unitsSet;
+    if (unsure) {
+      const now = UNITS.find(([, v]) => Math.abs(v - s.options!.mmPerUnit) < 1e-12 * v)?.[0] ?? `${s.options!.mmPerUnit} mm`;
+      warn.push(`The file doesn't say its units: taken as ${now}. Check the sizes in the part list, and choose the units above.`);
+    }
     if (r.open.length) warn.push(`${plural(r.open.length, "open contour")} (red): not parts. Join the ends from further apart, or close them with a line.`);
     if (r.closedByLine) warn.push(`${plural(r.closedByLine, "open contour")} closed with a straight line.`);
     if (r.crossing) warn.push(`${plural(r.crossing, "loop")} crossing another: the parts there may be wrong.`);
@@ -201,7 +211,7 @@ function updateSources() {
     const left = Object.entries(drawing.skipped).map(([k, n]) => `${k} ×${n}`);
     if (left.length) warn.push(`Left out: ${left.join(", ")}.`);
     warn.push(...drawing.problems);
-    c.summary.textContent = `${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}` + (r.open.length || r.crossing ? " · needs a look" : "");
+    c.summary.textContent = `${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}` + (r.open.length || r.crossing || unsure ? " · needs a look" : "");
     c.out.replaceChildren(el("p", {}, `${plural(r.shapes.length, "closed shape")} → ${plural(mine.length, "part")}, ` +
       `${plural(copies, "copy", "copies")}.`), ...(warn.length ? [el("ul", { className: "warnings" }, ...warn.map((w) => el("li", { textContent: w })))] : []));
     c.preview.innerHTML = previewSvg(r);
@@ -238,8 +248,9 @@ function renderParts() {
     copies.addEventListener("change", () => { e.copies = Math.max(0, Math.round(+copies.value || 0)); edit(); });
     const flip = el("input", { type: "checkbox", checked: p.part.up === "any", title: "It may be cut upside down" });
     flip.addEventListener("change", () => { e.flip = flip.checked; edit(); });
-    const turn = el("select", {}, el("option", { value: "any", textContent: "any way" }), el("option", { value: "grain", textContent: "half turns (grain)" }), el("option", { value: "none", textContent: "as drawn" }));
+    const turn = el("select", {}, el("option", { value: "any", textContent: "any way" }), el("option", { value: "grain", textContent: "with the grain" }), el("option", { value: "none", textContent: "as drawn" }));
     turn.value = p.part.angles ? (p.part.angles.length === 1 ? "none" : "grain") : "any";
+    turn.title = "With the grain: the part's drawn width lies along the sheet's grain (half turns only)";
     turn.addEventListener("change", () => { e.turn = turn.value as Turn; edit(); });
     const remove = el("button", { type: "button", className: "linkish small", textContent: e.removed ? "Put back" : "Leave out" });
     remove.addEventListener("click", () => { e.removed = !e.removed; edit(); });

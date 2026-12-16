@@ -14,10 +14,13 @@ Work in progress.
 - The page: `public/index.html` and `src/main.ts` (the review of each file, the part list, the sheet, the run, saved
   jobs in IndexedDB with backup files). `npm run build` bundles it with esbuild into `dist/`, nest-pack's worker as an
   entry of its own (`createWorker`), its engine in a chunk only the worker loads.
+- The sheet library (`src/offcut.ts`): a sheet saved "as cut" keeps a rough outline of its used area (a staircase in
+  bands across the sheet, a 40th of its short side) as one no-go zone, and a job can start on it.
 
 ```
 npm install
-npm test           # the importers, in Node
+npm test           # the importers, the job, the used area, in Node
+npm run test:browser   # the page in headless Chromium: import, nest, save as cut, a job on the offcut
 npm run typecheck
 npm run serve      # http://localhost:8417/, rebuilt on every change
 npm run build      # dist/, to publish

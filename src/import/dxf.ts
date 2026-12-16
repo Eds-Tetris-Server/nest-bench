@@ -246,7 +246,7 @@ export function readDxf(text: string): Drawing {
     name, pieces, off: layerTable.get(name) === true || name.toLowerCase() === "defpoints",
   }));
   const u = INSUNITS[insunits];
-  const units: Units = u ? { label: u[0], mmPerUnit: u[1], from: "the file ($INSUNITS)" }
+  const units: Units = u ? { label: u[0], mmPerUnit: u[1], from: `$INSUNITS ${insunits}, ${u[0]}` }
     : { label: "not given", mmPerUnit: null, from: insunits ? `$INSUNITS ${insunits}, unknown` : "the file doesn't say" };
   return { drawn, layers, units, skipped, problems: [...problems] };
 }

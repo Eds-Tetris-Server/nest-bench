@@ -22,6 +22,8 @@ export interface Source {
   merge: boolean;
   /** The review is open. */
   open?: boolean;
+  /** The units were chosen in the review (so a file that doesn't say its units no longer needs a look). */
+  unitsSet?: boolean;
 }
 
 export interface Job {
@@ -37,6 +39,8 @@ export interface Job {
   grain?: "width" | "height";
   partsInHoles: boolean;
   maxSheets?: number;
+  /** No-go zones of the job's own (from a nest-layout export opened into it), as it gave them. */
+  keepOut?: Zone[];
   /** A sheet from the library to start on: its used area is a no-go zone on the first sheet. */
   stock?: { id: string; name: string; keepOut: Zone[] };
   /** The best layout of the last run, with the export it was made for (to tell when it is out of date). */
@@ -108,11 +112,11 @@ export function jobParts(job: Job): JobPart[] {
     if (s.kind === "json") {
       let parts: Part[] = [];
       try { parts = (JSON.parse(s.text) as ExportData).parts || []; } catch { /* the review says so */ }
-      parts.forEach((p, k) => {
-        const key = `${s.id}:${k}`, edit = job.edits[key] || {};
+      parts.forEach((p) => {
+        const key = `${s.id}:${p.id}`, edit = job.edits[key] || {};
         out.push({
           key, source: s, found: p.copies, edit, outline: loopPieces(p.outline), holes: (p.holes || []).map(loopPieces),
-          part: applyEdit({ ...p }, edit, p.id, p.copies),
+          part: applyEdit({ ...p }, edit, p.id, p.copies, job.grain),
         });
       });
       continue;
@@ -120,12 +124,13 @@ export function jobParts(job: Job): JobPart[] {
     const r = importOf(s);
     if (!r) continue;
     const groups: { shape: Shape; count: number }[] = s.merge ? gather(r.shapes) : r.shapes.map((shape) => ({ shape, count: 1 }));
+    const keys = shapeKeys(s, groups.map((g) => g.shape));
     groups.forEach(({ shape, count }, k) => {
-      const key = `${s.id}:${k}`, edit = job.edits[key] || {};
+      const key = keys[k], edit = job.edits[key] || {};
       const name = groups.length === 1 ? base(s.name) : `${base(s.name)} ${k + 1}`;
       out.push({
         key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes,
-        part: applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count),
+        part: applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count, job.grain),
       });
     });
   }
@@ -140,13 +145,34 @@ export function jobParts(job: Job): JobPart[] {
   return out;
 }
 
-function applyEdit(p: Part, e: PartEdit, name: string, copies: number): Part {
+/**
+ * Each shape's key for its edits: what it is (size, area, holes, in the file's own units, so changing the units keeps
+ * it), and where it lies in the drawing when the same shape is there more than once. Its place in the list is no good:
+ * the list changes when layers, joining or merging do.
+ */
+export function shapeKeys(s: Source, shapes: Shape[]): string[] {
+  const u = s.options?.mmPerUnit || 1;
+  const r = (v: number) => +(v).toPrecision(6);
+  const sig = shapes.map((sh) => `${r(sh.w / u)}x${r(sh.h / u)}a${r(sh.area / (u * u))}h${sh.holes.length}`);
+  return shapes.map((sh, k) => {
+    const same = shapes.filter((_, i) => sig[i] === sig[k]);
+    if (same.length === 1) return `${s.id}:${sig[k]}`;
+    return `${s.id}:${sig[k]}@${r(sh.at.x / u)},${r(sh.at.y / u)}`;
+  });
+}
+
+/** With the sheet's grain: the turns that line a part's drawn width up with it. */
+export const grainAngles = (grain?: "width" | "height") => (grain === "height" ? [90, 270] : [0, 180]);
+
+function applyEdit(p: Part, e: PartEdit, name: string, copies: number, grain?: "width" | "height"): Part {
   p.id = e.name?.trim() || name;
   p.copies = e.removed ? 0 : e.copies ?? copies;
   if (e.flip !== undefined) p.up = e.flip ? "any" : "fixed";
-  if (e.turn === "grain") p.angles = [0, 180];
-  else if (e.turn === "none") p.angles = [0];
-  else if (e.turn === "any") delete p.angles;
+  // a sheet with a grain: parts follow it unless told otherwise
+  const turn = e.turn ?? (grain ? "grain" : undefined);
+  if (turn === "grain") p.angles = grainAngles(grain);
+  else if (turn === "none") p.angles = [0];
+  else if (turn === "any") delete p.angles;
   return p;
 }
 
@@ -155,7 +181,8 @@ export function toExport(job: Job, parts = jobParts(job)): ExportData {
   const settings: ExportData["settings"] = { sheet: { ...job.sheet }, distance: job.distance, partsInHoles: job.partsInHoles };
   if (job.grain) settings.grain = job.grain;
   if (job.maxSheets) settings.maxSheets = job.maxSheets;
-  if (job.stock?.keepOut.length) settings.keepOut = job.stock.keepOut.map((z) => ({ ...z, sheet: 0 }));
+  const zones = [...(job.keepOut || []), ...(job.stock?.keepOut || []).map((z) => ({ ...z, sheet: 0 }))];
+  if (zones.length) settings.keepOut = zones;
   return { format: "nest-layout 4", units: "mm", settings, parts: parts.filter((p) => p.part.copies > 0).map((p) => p.part) };
 }
 
@@ -168,5 +195,6 @@ export function settingsFrom(job: Job, text: string) {
     if (e.settings?.grain === "width" || e.settings?.grain === "height") job.grain = e.settings.grain;
     if (typeof e.settings?.partsInHoles === "boolean") job.partsInHoles = e.settings.partsInHoles;
     if (typeof e.settings?.maxSheets === "number") job.maxSheets = e.settings.maxSheets;
+    if (Array.isArray(e.settings?.keepOut) && e.settings.keepOut.length) job.keepOut = e.settings.keepOut;
   } catch { /* not JSON: the review says so */ }
 }
