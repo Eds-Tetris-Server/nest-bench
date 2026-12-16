@@ -3,6 +3,7 @@
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import type { ExportData, Frame, Best } from "nest-pack";
 import { loopPieces, piecesPath, thumbnail } from "./draw.ts";
+import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, layerRole } from "./import/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
@@ -24,6 +25,16 @@ const mm = (v: number) => (Math.round(v * 100) / 100).toLocaleString("en-US");
 
 let job: Job = newJob();
 let parts: JobPart[] = [];
+
+const workspace = document.querySelector("main")!;
+const panes = workspace.querySelectorAll("nav button");
+function selectPane(id: string) {
+  workspace.dataset.pane = id;
+  for (const button of panes) button.setAttribute("aria-pressed", String(button.getAttribute("aria-controls") === id));
+}
+for (const button of panes) button.addEventListener("click", () => selectPane(button.getAttribute("aria-controls")!));
+const jobsDialog = $<HTMLDialogElement>("jobs");
+$("manage").addEventListener("click", () => jobsDialog.showModal());
 
 // ---------------------------------------------------------------- saving
 
@@ -51,6 +62,7 @@ async function save() {
 // ---------------------------------------------------------------- files in
 
 async function addFiles(files: FileList | File[]) {
+  selectPane("parts");
   $("importproblem").hidden = true;
   const problems: string[] = [];
   for (const f of Array.from(files)) {
@@ -198,6 +210,7 @@ function sourceCard(s: Source): HTMLElement {
   return card;
 }
 
+const rendered = new WeakMap<HTMLElement, ReturnType<typeof importOf>>();
 function updateSources() {
   for (const s of job.sources) {
     const c = cards.get(s.id);
@@ -235,17 +248,19 @@ function updateSources() {
     c.summary.textContent = `${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}` + (r.open.length || r.crossing || unsure ? " · needs a look" : "");
     c.out.replaceChildren(el("p", {}, `${plural(r.shapes.length, "closed shape")} → ${plural(mine.length, "part")}, ` +
       `${plural(copies, "copy", "copies")}.`), ...(warn.length ? [el("ul", { className: "warnings" }, ...warn.map((w) => el("li", { textContent: w })))] : []));
-    c.preview.innerHTML = previewSvg(r, !!drawing.bodies);
+    if (drawing.bodies && r.shapes.length) {
+      const bodies = new Map(drawing.bodies.map((body) => [body.name, body]));
+      if (rendered.get(c.preview) !== r) {
+        c.preview.replaceChildren(...r.shapes.map((shape) => isometric(shape, bodies.get(shape.layers[0])!)));
+        rendered.set(c.preview, r);
+      }
+    } else {
+      rendered.delete(c.preview);
+      c.preview.innerHTML = previewSvg(r);
+    }
   }
 }
-
-function previewSvg(r: NonNullable<ReturnType<typeof importOf>>, row = false): string {
-  if (row) {
-    // a mesh's parts are each in their own flat frame: shown side by side
-    const gap = Math.max(...r.shapes.map((s) => Math.max(s.w, s.h)), 1) * 0.08;
-    let x = 0;
-    r = { ...r, shapes: r.shapes.map((s) => { const at = { x, y: 0 }; x += s.w + gap; return { ...s, at }; }) };
-  }
+function previewSvg(r: NonNullable<ReturnType<typeof importOf>>): string {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
   const out: string[] = [];
@@ -282,11 +297,23 @@ function renderParts() {
     const remove = el("button", { type: "button", className: "linkish small", textContent: e.removed ? "Put back" : "Leave out" });
     remove.addEventListener("click", () => { e.removed = !e.removed; edit(); });
     const thumb = el("td", { className: "thumbcell" });
-    thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h);
+    const member = p.members?.[0];
+    const body = member && drawingOf(p.source).drawing?.bodies?.find((b) => b.name === member.layers[0]);
+    if (member && body) thumb.append(isometric(member, body));
+    else thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h);
+    name.setAttribute("aria-label", "Part name");
     const tr = el("tr", { className: e.removed ? "removed" : "" }, thumb, el("td", {}, name, el("div", { className: "small", textContent: p.source.name })),
-      el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, copies), el("td", {}, flip), el("td", {}, turn), el("td", {}, remove));
+      el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, el("label", {}, "Copies ", copies)),
+      el("td", { hidden: flip.hidden }, el("label", { className: "check" }, flip, "Turn over")),
+      el("td", {}, el("label", {}, "Turn ", turn)), el("td", {}, remove));
     return tr;
   });
+  if ($("nestcard").hidden) {
+    const { width, height } = job.sheet;
+    $("blank").innerHTML = sheetSvg(width, height, [...(job.keepOut ?? []).filter((z) => !z.sheet), ...(job.stock?.keepOut ?? [])]);
+    $("blank").prepend(el("figcaption", {}, `Sheet 1 · ${mm(width)} × ${mm(height)} mm`));
+    $("blank").append(el("p", { className: "small" }, parts.length ? "Choose Nest to arrange the parts." : "Open files or drop them anywhere to begin."));
+  }
   $("partrows").replaceChildren(...rows);
   $("partlist").hidden = !parts.length;
   const used = parts.filter((p) => p.part.copies > 0);
@@ -354,11 +381,42 @@ function showState() {
   $("neststop").hidden = !!ended;
 }
 
+// Keep titles in screen pixels and crop the reserved title space out of the SVG.
+function drawSheets(id: string, markup: string, first = 0) {
+  const view = $(id);
+  view.innerHTML = markup;
+  view.querySelectorAll("svg").forEach((drawing, i) => {
+    drawing.querySelector(".sheetname")?.remove();
+    const sheet = drawing.querySelector<SVGRectElement>("rect.sheet")!;
+    const [x, y, width, height] = [sheet.x, sheet.y, sheet.width, sheet.height].map((v) => v.baseVal.value);
+    const pad = Math.max(width, height) * 0.008;
+    drawing.setAttribute("viewBox", [x-pad, y-pad, width+2*pad, height+2*pad].join(" "));
+    const title = "Sheet " + (first + i + 1);
+    drawing.setAttribute("aria-label", title);
+    drawing.before(el("figcaption", {}, title));
+  });
+}
+const which = $<HTMLSelectElement>("which");
+function selectSheet() {
+  $("nestview").querySelectorAll("svg").forEach((svg, i) => {
+    const hide = which.value !== "" && i !== +which.value;
+    svg.toggleAttribute("hidden", hide);
+    svg.previousElementSibling?.toggleAttribute("hidden", hide);
+  });
+}
+which.addEventListener("change", selectSheet);
+
 function showBest() {
   if (!data || !best) return;
   const check = checkLayout(data, best.layout);
   best.efficiency = lastSheetUse(data, check.placed)?.efficiency;
-  $("nestview").innerHTML = svg(data, check.placed, best.sheets, 0, { lying: true });
+  drawSheets("nestview", svg(data, check.placed, best.sheets, 0, { lying: true }));
+  const shown = which.value;
+  which.replaceChildren(el("option", { value: "", textContent: "All sheets" }),
+    ...Array.from({ length: best.sheets }, (_, i) => el("option", { value: String(i), textContent: "Sheet " + (i + 1) })));
+  which.value = +shown < best.sheets ? shown : "";
+  $("sheets").hidden = best.sheets < 2;
+  selectSheet();
   const list = $("nestmissing");
   const tooBig = new Set(best.tooBig || []);
   list.replaceChildren(...check.missing.map((m) => el("li", {
@@ -393,7 +451,9 @@ function startRun() {
   }
   data = parsed.data;
   best = null; tries = 0; ended = ""; started = performance.now(); latest = null;
-  $("nestview").innerHTML = svg(data, [], 1, 0, { lying: true });
+  $("sheets").hidden = true;
+  $<HTMLButtonElement>("cutsave").disabled = true;
+  drawSheets("nestview", svg(data, [], 1, 0, { lying: true }));
   $("nestmissing").hidden = true;
   $("nestsaid").textContent = "";
   $("cutsaid").textContent = "";
@@ -434,7 +494,7 @@ function onFrame(frame: Frame) {
   requestAnimationFrame(() => {
     drawQueued = false;
     if (!latest || !data) return;
-    $("nestliveview").innerHTML = frameSvg(data, latest, { lying: true });
+    drawSheets("nestliveview", frameSvg(data, latest, { lying: true }), latest.window ?? latest.sheet);
     $("nestlivestate").textContent = `Try ${latest.pass + 1} · sheet ${latest.sheet + 1} · ${latest.stage}`;
   });
 }
@@ -611,6 +671,12 @@ async function openJob(id: string) {
 }
 
 function load() {
+  jobsDialog.close();
+  which.value = "";
+  $("nestcard").hidden = true;
+  $("nestproblem").hidden = true;
+  $("nestliveview").replaceChildren();
+  $("nestlivestate").textContent = "";
   for (const s of job.sources) s.open = false;
   $<HTMLInputElement>("jobname").value = job.name;
   parts = jobParts(job);

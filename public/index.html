@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+    content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>nest-bench</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
@@ -16,19 +16,22 @@
 <body>
   <header>
     <div class="inside">
-      <div>
-        <h1>nest-bench</h1>
-        <p>Nesting jobs in your browser: parts from DXF, SVG and meshes, onto sheets</p>
-      </div>
+      <h1><img src="logo/spunwave-seal.svg" width="28" height="28" alt="Spunwave">nest-bench</h1>
       <label class="jobname">Job <input id="jobname" type="text" spellcheck="false" autocomplete="off"></label>
+      <button id="manage">Saved jobs</button>
     </div>
   </header>
 
-  <main class="inside">
+  <main data-pane="parts">
+    <nav aria-label="Workspace">
+      <button aria-controls="parts" aria-pressed="true">Parts</button>
+      <button aria-controls="sheetsec" aria-pressed="false">Sheet</button>
+      <button aria-controls="nest" aria-pressed="false">Layout</button>
+    </nav>
     <section id="parts" aria-labelledby="partshead">
       <h2 id="partshead">Parts</h2>
       <div id="drop" class="drop">
-        <p>Drop DXF, SVG, STL, OBJ or 3MF files here, or a nest-layout export (.json).</p>
+        <p>Drop DXF, SVG, STL, OBJ, 3MF or job JSON here.</p>
         <button type="button" class="button" id="openfiles">Open files…</button>
         <input type="file" id="files" multiple accept=".dxf,.svg,.stl,.obj,.3mf,.json,image/svg+xml,application/json" hidden>
       </div>
@@ -49,7 +52,7 @@
         <label>Width, mm <input id="sw" type="number" min="1" step="any"></label>
         <label>Height, mm <input id="sh" type="number" min="1" step="any"></label>
         <label>Margin, mm <input id="sm" type="number" min="0" step="any"></label>
-        <label>Distance between parts, mm <input id="sd" type="number" min="0" step="any"></label>
+        <label>Part gap, mm <input id="sd" type="number" min="0" step="any"></label>
         <label>Grain <select id="sg" title="Parts then lie with their drawn width along the grain, unless a part says otherwise"><option value="">none</option><option value="width">along the width</option><option value="height">along the height</option></select></label>
         <label>Sheets at most <input id="smax" type="number" min="1" step="1" placeholder="no limit"></label>
         <label class="check"><input id="sholes" type="checkbox"> Parts in holes</label>
@@ -63,11 +66,11 @@
     </section>
 
     <section id="nest" aria-labelledby="nesthead2">
-      <h2 id="nesthead2">Nest</h2>
-      <div class="row">
+      <div class="toolbar">
+        <h2 id="nesthead2">Layout</h2>
         <button type="button" class="button" id="nestgo">Nest</button>
-        <span class="small">Runs on this computer, in the background; it stops by itself after a minute without a better layout.</span>
       </div>
+      <figure id="blank" class="nestview"></figure>
       <p class="problem" id="nestproblem" role="alert" hidden></p>
       <section class="card" id="nestcard" aria-labelledby="nesthead" hidden>
         <div class="busy">
@@ -84,26 +87,28 @@
             <p class="small livestate" id="nestlivestate" aria-live="off"></p>
             <figure class="view nestview live" id="nestliveview"></figure>
           </details>
+          <div id="sheets" class="row" hidden><label>View <select id="which"></select></label></div>
           <figure class="view nestview" id="nestview"></figure>
           <ul class="nestmissing" id="nestmissing" hidden></ul>
           <div class="row ascut">
             <label>Save <select id="cutsheet"></select> as cut</label>
-            <button type="button" class="button" id="cutsave">Save to the sheet library</button>
+            <button type="button" class="button" id="cutsave">Save to library</button>
             <span class="small" id="cutsaid" role="status"></span>
           </div>
           <div class="row">
-            <button type="button" class="button" id="nest3mf" hidden>Download 3MF (plates)</button>
-            <button type="button" class="button" id="nestdxf">Download DXF</button>
-            <button type="button" class="linkish" id="nestjson">Download the job (nest-layout export)</button>
-            <button type="button" class="linkish" id="nestlayout">Download the layout</button>
+            <strong>Download</strong> <button type="button" class="button" id="nest3mf" hidden>3MF plates</button>
+            <button type="button" class="button" id="nestdxf">DXF</button>
+            <button type="button" class="linkish" id="nestjson">Job JSON</button>
+            <button type="button" class="linkish" id="nestlayout">Layout JSON</button>
             <span class="small" id="nestsaid" role="status"></span>
           </div>
         </div>
       </section>
     </section>
 
-    <section id="jobs" aria-labelledby="jobshead">
-      <h2 id="jobshead">Saved jobs</h2>
+  </main>
+  <dialog id="jobs" aria-labelledby="jobshead">
+      <form method="dialog" class="toolbar"><h2 id="jobshead">Saved jobs</h2><button>Close</button></form>
       <p class="small" id="jobsnote"></p>
       <ul class="joblist" id="joblist"></ul>
       <div class="row">
@@ -112,8 +117,7 @@
         <button type="button" class="linkish" id="jobrestore">Open a backup…</button>
         <input type="file" id="backupfile" accept=".zip,.json,application/zip,application/json" hidden>
       </div>
-    </section>
-  </main>
+  </dialog>
 
   <footer class="inside">
     <p>Nesting by <a href="https://github.com/ItsJupiter21/nest-pack">nest-pack</a>: <a href="https://github.com/JeroenGar/sparrow">sparrow</a>

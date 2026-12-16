@@ -1,13 +1,10 @@
-# GUI rework (later)
+# GUI rework
 
-Jupiter's list for the page's rework. Until then, work goes to the fundamentals: import, export, saving.
-
-- **Spunwave branding, subtle.** The brand kit is on the workstation (spunwave-brand). The site is likely to move to
-  nest.spunwave.com.
-- **Several panes, for large screens and real work:** parts, sheet and the nesting side by side rather than one long
-  page. Nestbolt's and sparrow's sites already work this way.
-- **Onshape's colours instead of the blue accent,** as in fs-gui. This is for the interface only: parts keep their
-  own colours.
-- **Isometric previews for mesh parts** (STL, OBJ, 3MF) in the review and the part list, not the view from above.
-- **Sheet labels:** nest-pack's drawing writes "Sheet 1" in a size that fills a small sheet (a 100 mm bed). Draw our
-  own labels, or ask nest-pack (through the parity session) to scale them.
+- The desktop workspace keeps Parts, Layout and Sheet visible. Below 74 rem, Parts and Sheet share a sidebar.
+  Choose Layout to hide the sidebar. Saved jobs and backups live in the header.
+- The Spunwave seal, favicon and Instrument Sans are served locally. The font licence is in `public/font/OFL.txt`.
+  Light and dark interface colours follow fs-gui. The nesting drawings keep their own part colours.
+- `src/isometric.ts` renders STL, OBJ and 3MF triangles in the imported print orientation for review and part
+  thumbnails. Nesting still uses the top-down outline.
+- Live and finished sheets have HTML captions outside the SVG so their type stays legible at any bed size.
+  The sheet viewer can display one sheet or all of them. The save-as-cut selector remains independent.

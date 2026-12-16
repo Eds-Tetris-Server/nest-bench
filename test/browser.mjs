@@ -85,14 +85,37 @@ try {
   const sizes = await ev(`[...document.querySelectorAll("#partrows .num")].map((t) => t.textContent).join(" | ")`);
   assert.match(sizes, /127 × 25\.4/);
   assert.match(sizes, /50 × 30, 3 high/);
+  const resize = (width) => send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+  await resize(1440);
+  assert.equal(await ev('document.fonts.check("14px Instrument Sans")'), true);
+  assert.equal(await ev('document.querySelectorAll(".preview canvas, #partrows canvas").length'), 2);
+  assert.ok(await ev('document.querySelector(".preview canvas").getContext("2d").getImageData(0,0,240,240).data.some(v => v > 0)'));
   await shot("1-import");
+  await resize(1024);
+  await click('[aria-controls="sheetsec"]');
+  assert.ok(await ev('sheetsec.offsetWidth && nest.offsetWidth && !parts.offsetWidth'));
+  await shot("laptop");
+  await click('[aria-controls="parts"]');
+  assert.ok(await ev('parts.offsetWidth && nest.offsetWidth && parts.scrollWidth <= parts.clientWidth'));
+  await ev('document.querySelector(".source[open]").open = false; parts.scrollTop = parts.scrollHeight');
+  await shot("parts");
+  await click('[aria-controls="nest"]');
+  assert.ok(await ev('nest.offsetWidth && !parts.offsetWidth'));
+  await resize(1440);
+  await click("#manage");
+  assert.ok(await ev('document.querySelector("#jobs").open'));
+  await click("#jobs form button");
+  await click("#nestlive summary");
 
   const head = await nest(6);
   assert.match(head, /^All 6 copies on 1 sheet/, head);
+  assert.ok(await ev('document.querySelector("#nestliveview figcaption") !== null'));
+  await click("#nestlive summary");
   await click("#cutsave");
   await sleep(500);
   assert.match(await text("cutsaid"), /^Saved ".*": \d+% of it left\.$/);
   await shot("2-nested");
+  assert.ok(await ev('nestlayout.getBoundingClientRect().bottom <= nest.getBoundingClientRect().bottom'));
 
   await click("#jobnew");
   await sleep(300);
@@ -123,6 +146,11 @@ try {
   const [file] = readdirSync(downloads);
   const back = read3mf(new Uint8Array(readFileSync(join(downloads, file))));
   assert.deepEqual(back.bodies.map((b) => b.plate), [1, 1, 1]);
+  assert.equal(await ev('document.querySelector("#nestview figcaption").textContent'), "Sheet 1");
+  assert.equal(await ev('document.querySelectorAll("#nestview .sheetname").length'), 0);
+  assert.ok(await ev('document.querySelectorAll("#partrows canvas").length === 2'));
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  await ev('parts.scrollTop = parts.scrollHeight');
   await shot("4-plates");
 
   // saving: the job comes back after a reload; its file is kept apart, so the job's record is small
@@ -147,6 +175,20 @@ try {
   await send("DOM.setFileInputFiles", { nodeId: q2.nodeId, files: [join(downloads, zip)] });
   await sleep(1500);
   assert.match(await text("jobsnote"), /^3 jobs and 1 library sheet opened from the backup\.$/);
+  // An OBJ cube and a bed that fits just one copy.
+  await click("#manage");
+  await click("#jobnew");
+  const cube = join(profile, "cube.obj");
+  writeFileSync(cube, ["v 0 0 0", "v 40 0 0", "v 40 40 0", "v 0 40 0", "v 0 0 40", "v 40 0 40", "v 40 40 40", "v 0 40 40",
+    "f 4 3 2 1", "f 5 6 7 8", "f 1 2 6 5", "f 2 3 7 6", "f 3 4 8 7", "f 4 1 5 8"].join("\n"));
+  await upload([cube]);
+  assert.equal(await ev('document.querySelectorAll(".preview canvas, #partrows canvas").length'), 2);
+  await ev(`for (const field of [sw, sh]) { field.value = 65; field.dispatchEvent(new Event("input")); }
+    const copies = document.querySelector(".copies"); copies.value = 2; copies.dispatchEvent(new Event("change"));`);
+  assert.match(await nest(3), /^All 2 copies on 2 sheets/);
+  await ev('which.value = "1"; which.dispatchEvent(new Event("change"))');
+  assert.equal(await ev('document.querySelector("#nestview figcaption:not([hidden])").textContent'), "Sheet 2");
+  assert.equal(await ev('document.querySelectorAll("#nestview svg:not([hidden])").length'), 1);
   assert.deepEqual(errors, []);
   console.log("browser test: passed");
 } finally {
