@@ -59,7 +59,9 @@ async function hashOf(s: Source): Promise<string> {
   if (!h) {
     const d = fileData(s);
     const bytes = typeof d === "string" ? new TextEncoder().encode(d) : d;
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
+    const digest = crypto.subtle
+      ? new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>))
+      : (await import("@noble/hashes/sha2.js")).sha256(bytes);
     h = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
     hashes.set(s, h);
   }

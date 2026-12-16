@@ -1,6 +1,7 @@
 // The nest-bench page: files into parts (each file reviewed), the part list, the sheet, the run, and saved jobs.
 // nest-pack is used only through its stable API (its API.md).
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
+import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best } from "nest-pack";
 import { loopPieces, piecesPath, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
@@ -594,7 +595,7 @@ $("cutsave").addEventListener("click", async () => {
   const updating = sheet === 0 && job.stock;
   const old = updating ? (await listSheets()).find((s) => s.id === job.stock!.id) : undefined;
   const s: StockSheet = {
-    id: old?.id ?? crypto.randomUUID(),
+    id: old?.id ?? uuid(),
     name: old?.name ?? `${job.name}, sheet ${sheet + 1}`,
     width: data.settings.sheet.width, height: data.settings.sheet.height, margin: data.settings.sheet.margin,
     keepOut: [u.zone], used: u.used, jobs: [...(old?.jobs ?? []), job.name], updated: Date.now(),

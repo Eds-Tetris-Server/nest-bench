@@ -13,6 +13,7 @@
     "test:browser": "node test/browser.mjs"
   },
   "dependencies": {
+    "@noble/hashes": "2.0.1",
     "clipper-lib": "6.4.2",
     "fflate": "0.8.4",
     "nest-pack": "github:ItsJupiter21/nest-pack#v0.9.2"

@@ -16,14 +16,16 @@ const server = createServer((req, res) => {
   try { res.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream" }); res.end(readFileSync(path)); }
   catch { res.writeHead(404); res.end(); }
 }).listen(0);
-const url = `http://127.0.0.1:${server.address().port}/`;
+// A non-loopback HTTP origin exercises startup and storage without secure-context APIs.
+const host = process.env.TEST_LOCALHOST ? "127.0.0.1" : "preview.test";
+const url = `http://${host}:${server.address().port}/`;
 
 // (the browser's profile in the repo, git-ignored: some sandboxes keep Chromium out of /tmp)
 const profile = join(root, ".browser-test");
 rmSync(profile, { recursive: true, force: true });
 mkdirSync(profile);
 const port = 9300 + Math.floor(Math.random() * 600);
-const chrome = spawn("chromium-browser", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=1200,2400", "about:blank"], { stdio: "ignore" });
+const chrome = spawn("chromium-browser", ["--headless=new", "--host-resolver-rules=MAP preview.test 127.0.0.1", "--no-proxy-server", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=1200,2400", "about:blank"], { stdio: "ignore" });
 const log = (...a) => process.env.DEBUG && console.error(...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws;
@@ -73,6 +75,16 @@ try {
   await send("Runtime.enable"); await send("Page.enable"); await send("DOM.enable");
   await send("Page.navigate", { url });
   await sleep(1000);
+
+  assert.equal(await ev("window.isSecureContext"), host === "127.0.0.1");
+  assert.equal(await ev("typeof crypto.randomUUID"), host === "127.0.0.1" ? "function" : "undefined");
+  await send("Page.setInterceptFileChooserDialog", { enabled: true });
+  let chooser = false;
+  ws.addEventListener("message", (m) => { if (JSON.parse(m.data).method === "Page.fileChooserOpened") chooser = true; });
+  await send("Runtime.evaluate", { expression: 'document.querySelector("#openfiles").click()', userGesture: true });
+  await sleep(200);
+  assert.ok(chooser, "Open files did not invoke the file picker");
+  await send("Page.setInterceptFileChooserDialog", { enabled: false });
 
   // a DXF made here: a plate in inches with a hole
   const dxf = join(profile, "plate.dxf");

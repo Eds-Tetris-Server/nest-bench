@@ -1,6 +1,7 @@
 // A job: the files it was made from (kept whole, with the choices made in their review), what was changed on each part
 // afterwards, and the sheet. The nest-layout export (the JSON nest-pack runs) is made from it; everything that changes
 // the layout is in that export.
+import { uuid } from "./uuid.ts";
 import type { ExportData, Layout, Part, Zone } from "nest-pack";
 import { loopPieces } from "./draw.ts";
 import type { Piece } from "./import/geom.ts";
@@ -54,7 +55,7 @@ export interface Job {
 export function newJob(): Job {
   const now = Date.now();
   return {
-    id: crypto.randomUUID(), name: "New job", created: now, updated: now, sources: [], edits: {},
+    id: uuid(), name: "New job", created: now, updated: now, sources: [], edits: {},
     sheet: { width: 1000, height: 600, margin: 10 }, distance: 5, partsInHoles: true,
   };
 }
@@ -110,7 +111,7 @@ export function sourceFrom(name: string, data: string | Uint8Array): Source {
   const text = typeof data === "string" ? data : "";
   const kind = kindOf(name, text) ?? (text.trimStart().startsWith("{") ? "json" : null);
   if (!kind) throw new Error(`"${name}" isn't a DXF, SVG, STL, OBJ, 3MF or nest-layout export.`);
-  const s: Source = { id: crypto.randomUUID().slice(0, 8), name, kind, text, merge: true, open: kind !== "json" };
+  const s: Source = { id: uuid().slice(0, 8), name, kind, text, merge: true, open: kind !== "json" };
   if (typeof data !== "string") { s.text = toBase64(data); s.encoding = "base64"; }
   return s;
 }
