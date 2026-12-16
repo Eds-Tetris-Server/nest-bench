@@ -101,6 +101,13 @@ try {
     assert.ok(Math.abs(box.min[2]) < 1e-6 && Math.abs(box.max[2] - 6) < 1e-6, `${back.bodies[s].name} lies on the sheet: ${JSON.stringify(box)}`);
     assert.ok(box.min[0] >= -1e-6 && box.min[1] >= -1e-6 && box.max[0] <= 1000 + 1e-6 && box.max[1] <= 600 + 1e-6, `${back.bodies[s].name} is on the sheet: ${JSON.stringify(box)}`);
   }
+  // a sheet too small for the bracket: marked on its row, its group and the summary, before any nest
+  await ev(`(() => { for (const [id, v] of [["sw", "60"], ["sh", "60"]]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event("input")); i.dispatchEvent(new Event("change")); } })()`);
+  await sleep(500);
+  const marked = await ev(`[...document.querySelectorAll("#partrows tr.toobig .name")].map((i) => i.value).join(",")`);
+  assert.equal(marked, "bracket", marked);
+  assert.match(await text("partbig"), /^1 part is too big for the 60 × 60 mm sheet/);
+  assert.equal(await ev('document.getElementById("partbig").hidden'), false);
   assert.deepEqual(errors, []);
   console.log("STEP browser test: passed");
 } finally {

@@ -258,3 +258,7 @@ nav { display: none; }
 .ascut[hidden], #library[hidden] { display: none; }
 .typelib { margin-top: .7rem; }
 .storenote { margin: 0 1rem .6rem; }
+/* a part too big for the sheet: marked on its row and its group's heading */
+.partlist tr.toobig { box-shadow: inset 4px 0 var(--bad); padding-left: .6rem; }
+.toobignote { color: var(--bad); font-size: .85rem; font-weight: 600; }
+.toobigcount { color: var(--bad); font-weight: 600; }

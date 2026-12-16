@@ -10,7 +10,7 @@ import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
 import { describePlate } from "./import/step/describe.ts";
-import { withoutTooBig } from "./fits.ts";
+import { surelyTooBig, withoutTooBig } from "./fits.ts";
 import { type Plate, type StepWrite, isStep, placeMatrix, readStep, stepLoaded, writeStep } from "./import/step/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
@@ -38,6 +38,8 @@ function freshJob(): Job {
 }
 let job: Job = freshJob();
 let parts: JobPart[] = [];
+/** Parts nest-pack said fit on no sheet, in the last nest (besides those found before it: fits.ts). */
+let nestTooBig = new Set<string>();
 
 const workspace = document.querySelector("main")!;
 const panes = workspace.querySelectorAll("nav button");
@@ -57,6 +59,8 @@ function changed(what: { sources?: boolean; parts?: boolean } = { parts: true })
   job.updated = Date.now();
   parts = jobParts(job);
   if (what.sources) renderSources(); else updateSources();
+  // (what the last nest said fits on no sheet holds for that job only: the sheet or the parts may have changed)
+  nestTooBig = new Set();
   renderParts();
   renderDefaults();
   // which library sheets fit hangs on the parts' materials and thicknesses
@@ -418,12 +422,20 @@ const foldedGroups = new Set<string>();
 type MeshRow = { state: string; row: HTMLTableRowElement };
 let meshRows = new Map<number[], MeshRow>();
 
+/** Whether a part goes on no sheet of the job at any angle it may take: found before nesting, or by the last nest. */
+function tooBigNow(p: JobPart, settings: ExportData["settings"]): boolean {
+  return nestTooBig.has(p.part.id) || surelyTooBig(p.part, settings);
+}
+
 function renderParts() {
   const next = new Map<number[], MeshRow>();
+  const settings = toExport(job, []).settings;
+  const sheetWords = `the ${mm(job.sheet.width)} × ${mm(job.sheet.height)} mm sheet`;
+  const big = new Set(parts.filter((p) => tooBigNow(p, settings)));
   const rows = parts.map((p) => {
     const e = job.edits[p.key] ??= {};
     const move = p.members?.[0]?.move;
-    const state = move ? JSON.stringify([p.key, p.part.id, p.part.copies, p.part.angles, e.removed, p.material?.name, p.material?.colour]) : "";
+    const state = move ? JSON.stringify([p.key, p.part.id, p.part.copies, p.part.angles, e.removed, p.material?.name, p.material?.colour, big.has(p), sheetWords]) : "";
     const previous = move && meshRows.get(move);
     if (move && previous?.state === state) {
       next.set(move, previous);
@@ -460,7 +472,9 @@ function renderParts() {
       if (p.material.colour) sw.style.setProperty("--swatch", p.material.colour);
       from.replaceChildren(sw, ` ${p.material.name}${p.material.kind && !p.material.name.includes(p.material.kind) ? ` (${p.material.kind})` : ""} · ${p.source.name}`);
     }
-    const tr = el("tr", { className: e.removed ? "removed" : "" }, thumb, el("td", {}, name, from),
+    // too big for the sheet: said on the row, in red, so it isn't found only after a nest
+    if (big.has(p)) from.after(el("div", { className: "toobignote", textContent: `Too big for ${sheetWords} at any angle it may take: it won't be nested.` }));
+    const tr = el("tr", { className: [e.removed ? "removed" : "", big.has(p) ? "toobig" : ""].filter(Boolean).join(" ") }, thumb, el("td", {}, name, from),
       el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, el("label", {}, "Copies ", copies)),
       el("td", { hidden: flip.hidden, className: "faces" },
         el("label", { className: "check", title: "Keep the face shown in the preview on top" }, top, "This side up"),
@@ -492,7 +506,9 @@ function renderParts() {
         if (g.material.colour) sw.style.setProperty("--swatch", g.material.colour);
         head.append(sw, " ");
       }
-      toggle.append(...head.childNodes, g.label, el("span", { className: "small" }, ` · ${plural(g.parts.length, "part")}, ${plural(g.copies, "copy", "copies")}`));
+      const bigHere = g.parts.filter((p) => big.has(p) && p.part.copies > 0).length;
+      toggle.append(...head.childNodes, g.label, el("span", { className: "small" }, ` · ${plural(g.parts.length, "part")}, ${plural(g.copies, "copy", "copies")}`),
+        ...(bigHere ? [el("span", { className: "toobigcount" }, ` · ${bigHere} too big`)] : []));
       head.append(toggle);
       const members = g.parts.map((p) => rowOf.get(p)!);
       for (const r of members) r.hidden = folded;
@@ -517,6 +533,9 @@ function renderParts() {
   const ts = [...new Set(used.filter((p) => p.part.t !== undefined).map((p) => Math.round(p.part.t! * 100) / 100))].sort((a, b) => a - b);
   $("partsum").textContent = parts.length ? `${plural(used.length, "part")}, ${plural(used.reduce((n, p) => n + p.part.copies, 0), "copy", "copies")} to nest.` +
     (ts.length > 1 && !nestGroups(job, parts).length ? ` They are not all one thickness (${ts.map(mm).join(", ")} mm): one sheet is one thickness, so leave some out.` : "") : "";
+  const bigUsed = used.filter((p) => big.has(p) && !job.edits[p.key]?.removed);
+  $("partbig").textContent = bigUsed.length ? `${plural(bigUsed.length, "part is", "parts are")} too big for ${sheetWords} (marked red): ${bigUsed.length > 1 ? "they" : "it"} won't be nested. A bigger sheet, or leave ${bigUsed.length > 1 ? "them" : "it"} out.` : "";
+  $("partbig").hidden = !bigUsed.length;
 }
 
 // ---------------------------------------------------------------- the sheet
@@ -734,6 +753,7 @@ function showBest() {
   selectSheet();
   const list = $("nestmissing");
   const tooBig = new Set(best.tooBig || []);
+  if ([...tooBig].sort().join("\n") !== [...nestTooBig].sort().join("\n")) { nestTooBig = tooBig; renderParts(); }
   list.replaceChildren(...check.missing.map((m) => el("li", {
     textContent: `${plural(m.count, "copy", "copies")} of "${m.id}" ${tooBig.has(m.id) ? "fit on the sheet at no allowed angle." : "did not fit."}`,
   })), ...check.problems.map((p) => el("li", { textContent: p })));
