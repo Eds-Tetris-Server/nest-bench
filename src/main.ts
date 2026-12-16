@@ -883,10 +883,15 @@ function showSaved() {
 /** A sheet with its no-go zones, small. */
 function sheetSvg(width: number, height: number, zones: StockSheet["keepOut"]): string {
   const d = zones.map((z) => piecesPathOf(z.outline) + (z.holes || []).map(piecesPathOf).join("")).join("");
-  return `<svg class="stocksheet" viewBox="-2 ${-height - 2} ${width + 4} ${height + 4}" role="img" aria-label="The sheet, its used part grey">` +
+  // a sheet taller than wide lies down, a quarter turn clockwise (its bottom edge on the left), as the layout draws it:
+  // (x, y) goes to (y, width - x)
+  const tall = height > width;
+  const [w, h] = tall ? [height, width] : [width, height];
+  return `<svg class="stocksheet" viewBox="-2 ${-h - 2} ${w + 4} ${h + 4}" role="img" aria-label="The sheet, its used part grey">` +
     `<defs><clipPath id="c${width}x${height}"><rect x="0" y="${-height}" width="${width}" height="${height}"/></clipPath></defs>` +
+    `<g${tall ? ` transform="matrix(0 1 -1 0 0 ${-width})"` : ""}>` +
     `<rect class="sheet" x="0" y="${-height}" width="${width}" height="${height}"/>` +
-    `<path class="zone" fill-rule="evenodd" clip-path="url(#c${width}x${height})" d="${d}"/></svg>`;
+    `<path class="zone" fill-rule="evenodd" clip-path="url(#c${width}x${height})" d="${d}"/></g></svg>`;
 }
 const piecesPathOf = (loop: StockSheet["keepOut"][number]["outline"]) => piecesPath(loopPieces(loop));
 
