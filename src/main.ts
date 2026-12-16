@@ -17,7 +17,7 @@ import { type Plate, type StepWrite, isStep, placeMatrix, readStep, stepLoaded, 
 
 /** What a layer's name makes of its contours, said beside it. */
 const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", sheet: ", the sheet's edge" };
-import { type Job, type JobPart, type PartEdit, type Source, type Turn, drawingOf, fromBase64, importOf, jobParts, newJob, ownThickness, settingsFrom, sourceFrom, stocksOf, toExport } from "./job.ts";
+import { type Job, type JobPart, type PartEdit, type Source, type Turn, drawingOf, forget, fromBase64, importOf, jobParts, newJob, ownThickness, settingsFrom, sourceFrom, STEP_READER, stocksOf, toExport } from "./job.ts";
 import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
 import { type StockSheet, storeEvents, backup, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, restoreBackup, saveJob, saveSheet } from "./store.ts";
@@ -473,7 +473,7 @@ function renderParts() {
   const rows = parts.map((p) => {
     const e = job.edits[p.key] ??= {};
     const move = p.members?.[0]?.move;
-    const state = move ? JSON.stringify([p.key, p.part.id, p.part.copies, p.part.angles, e.removed, p.material?.name, p.material?.colour, big.has(p), sheetWords]) : "";
+    const state = move ? JSON.stringify([p.key, p.part.id, p.part.copies, p.part.angles, e.removed, p.material?.name, p.material?.colour, p.colour, big.has(p), sheetWords]) : "";
     const previous = move && meshRows.get(move);
     if (move && previous?.state === state) {
       next.set(move, previous);
@@ -1134,7 +1134,7 @@ $("cutsave").addEventListener("click", async () => {
   const kind = old && stockKey(old) ? { material: old.material, t: old.t } : sheetKind(group ? group.parts : parts.filter((p) => onIt.has(p.part.id)));
   const s: StockSheet = {
     id: old?.id ?? uuid(),
-    name: old?.name ?? `${job.name}, sheet ${sheet + 1}`,
+    name: old?.name ?? leftoverName(kind, (await listSheets()).map((x) => x.name)),
     width: data.settings.sheet.width, height: data.settings.sheet.height, margin: data.settings.sheet.margin,
     keepOut: [u.zone], used: u.used, jobs: [...(old?.jobs ?? []), job.name], updated: Date.now(),
     ...(kind.material !== undefined ? { material: kind.material } : {}), ...(kind.t !== undefined ? { t: kind.t } : {}),
@@ -1144,6 +1144,14 @@ $("cutsave").addEventListener("click", async () => {
   else $("cutsaid").textContent = `${old ? "Updated" : "Saved"} "${s.name}": ${Math.round((1 - u.used) * 100)}% of it left.`;
   renderLibrary();
 });
+
+/** A new library sheet's name: what it is ("Leftover Aluminium, 6.35 mm"), numbered on when the library has one. */
+function leftoverName(kind: { material?: string; t?: number }, taken: string[]): string {
+  const base = `Leftover ${kindLabel(kind) || "sheet"}`;
+  let name = base;
+  for (let k = 2; taken.includes(name); k++) name = `${base} (${k})`;
+  return name;
+}
 
 async function renderLibrary() {
   let sheets: StockSheet[] = [];
@@ -1240,6 +1248,25 @@ async function openJob(id: string) {
   if (!j) return;
   job = j;
   load();
+  void rereadPlates();
+}
+
+/** A saved job's STEP files read by an older reader (before colours, say): read again in the background, so the job
+ * gets what the reader finds now. Its edits stay: they are keyed by the plates' shapes, which don't change. */
+async function rereadPlates() {
+  const j = job;
+  const old = j.sources.filter((s) => s.kind === "step" && (s.reader ?? 1) < STEP_READER && s.text);
+  if (!old.length) return;
+  for (const s of old) {
+    try {
+      const plates = await readStep(fromBase64(s.text));
+      if (job !== j) return;
+      s.plates = plates;
+      s.reader = STEP_READER;
+      forget(s);
+    } catch { /* kept as it was read */ }
+  }
+  if (job === j) changed({ sources: true, parts: true });
 }
 
 function load() {
@@ -1298,6 +1325,7 @@ $<HTMLInputElement>("backupfile").addEventListener("change", async (e) => {
     if (jobs.length) job = (await loadJob(jobs[0].id)) ?? job;
   } catch { /* a new job */ }
   load();
+  void rereadPlates();
 })();
 
 export type { Kind };

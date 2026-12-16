@@ -129,7 +129,7 @@ try {
   await click("#nestlive summary");
   await click("#cutsave");
   await sleep(500);
-  assert.match(await text("cutsaid"), /^Saved ".*": \d+% of it left\.$/);
+  assert.match(await text("cutsaid"), /^Saved "Leftover [^"]+": \d+% of it left\.$/);
   await shot("2-nested");
   assert.ok(await ev('nestlayout.getBoundingClientRect().bottom <= nest.getBoundingClientRect().bottom'));
 
@@ -218,11 +218,14 @@ try {
   assert.equal(await ev("cutsheet.selectedOptions[0].textContent"), "Last sheet");
   await click("#cutsave");
   await sleep(400);
-  assert.match(await text("cutsaid"), /cube, sheet 2/);
+  const savedLast = await text("cutsaid");
+  assert.match(savedLast, /^Saved "Leftover sheet \(\d+\)"/);
   await ev('cutsheet.value = "0"');
   await click("#cutsave");
   await sleep(400);
-  assert.match(await text("cutsaid"), /cube, sheet 1/);
+  const savedFirst = await text("cutsaid");
+  assert.match(savedFirst, /^Saved "Leftover sheet \(\d+\)"/);
+  assert.notEqual(savedFirst, savedLast);
   await ev('which.value = "1"; which.dispatchEvent(new Event("change"))');
   assert.equal(await ev('document.querySelector("#nestview figcaption:not([hidden])").textContent'), "Sheet 2");
   assert.equal(await ev('document.querySelectorAll("#nestview svg:not([hidden])").length'), 1);

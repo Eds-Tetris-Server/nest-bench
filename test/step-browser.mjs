@@ -146,6 +146,18 @@ try {
   assert.equal(marked, "bracket", marked);
   assert.match(await text("partbig"), /^1 part is too big for the 60 × 60 mm sheet/);
   assert.equal(await ev('document.getElementById("partbig").hidden'), false);
+  // a job saved by an older page (its plates read before colours were): opened again, its STEP is read again
+  const db = (body) => ev(`new Promise((done, fail) => { const r = indexedDB.open("nest-bench"); r.onerror = fail; r.onsuccess = () => {
+    const st = r.result.transaction("jobs", "readwrite").objectStore("jobs"); const all = st.getAll();
+    all.onsuccess = () => { const jobs = all.result; ${body} }; }; })`);
+  await sleep(1000);
+  assert.equal(await db(`done(jobs.flatMap((j) => j.sources).filter((s) => s.kind === "step").map((s) => s.reader).join())`), "2");
+  await db(`for (const j of jobs) for (const s of j.sources) if (s.kind === "step") { delete s.reader; st.put(j); } done(1);`);
+  await send("Page.reload");
+  await sleep(1500);
+  const reread = await until(() => db(`done(jobs.flatMap((j) => j.sources).filter((s) => s.kind === "step").map((s) => s.reader ?? 1).join())`), (v) => v === "2", 30);
+  assert.equal(reread, "2");
+  assert.equal(await ev(`document.querySelectorAll("#partrows tr:not(.grouphead)").length`), 2);
   assert.deepEqual(errors, []);
   console.log("STEP browser test: passed");
 } finally {

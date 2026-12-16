@@ -46,7 +46,12 @@ export interface Source {
   unitsSet?: boolean;
   /** A STEP: its bodies as the STEP worker read them (kept, so the job opens without reading the file again). */
   plates?: Plate[];
+  /** The STEP reader's version that read them (none: 1, before colours were read). */
+  reader?: number;
 }
+
+/** The STEP reader's version: a saved job's plates read by an older one are read again when it opens. 2: colours. */
+export const STEP_READER = 2;
 
 export interface Job {
   id: string;
@@ -125,6 +130,12 @@ export function drawingOf(s: Source): { drawing?: Drawing; error?: string } {
   return c;
 }
 
+/** Forget what was read of a source (its plates were read again). */
+export function forget(s: Source): void {
+  drawings.delete(s);
+  for (const k of [...imports.keys()]) if (k.startsWith(`${s.id} `)) imports.delete(k);
+}
+
 export function importOf(s: Source): ImportResult | null {
   const { drawing } = drawingOf(s);
   if (!drawing) return null;
@@ -145,7 +156,7 @@ export function sourceFrom(name: string, data: string | Uint8Array, plates?: Pla
   const kind = kindOf(name, text) ?? (text.trimStart().startsWith("{") ? "json" : null);
   if (!kind) throw new Error(`"${name}" isn't a DXF, SVG, STL, OBJ, 3MF, STEP or nest-layout export.`);
   const s: Source = { id: uuid().slice(0, 8), name, kind, text, open: kind !== "json" };
-  if (plates) s.plates = plates;
+  if (plates) { s.plates = plates; s.reader = STEP_READER; }
   if (typeof data !== "string") { s.text = toBase64(data); s.encoding = "base64"; }
   return s;
 }
