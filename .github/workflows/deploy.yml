@@ -1,0 +1,41 @@
+# Builds the site from main and beta after the tests pass, and publishes each build as a one-commit
+# branch: main -> site-main, beta -> site-beta. The spunwave VPS checks those branches every minute and
+# serves them (site-main on https://nest.spunwave.com, site-beta on https://beta.nest.spunwave.com), so
+# no server key or secret lives in this repo. Rollback: on the VPS, `nest-pull rollback main|beta`.
+name: Deploy
+on:
+  push:
+    branches: [main, beta]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      # the lock file names nest-pack by ssh; the runner fetches it over https
+      - run: git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Publish dist/ to site-${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          echo "${GITHUB_SHA}" > dist/SOURCE_COMMIT
+          cd dist
+          git init -q -b "site-${GITHUB_REF_NAME}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "site build of ${GITHUB_REF_NAME} ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/site-${GITHUB_REF_NAME}"
