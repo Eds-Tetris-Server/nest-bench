@@ -16,7 +16,7 @@
 <body>
   <header>
     <div class="inside">
-      <h1><img src="logo/spunwave-seal.svg" width="28" height="28" alt="Spunwave">nest-bench</h1>
+      <h1><img src="logo/nest-bench.svg" width="28" height="28" alt="">nest-bench</h1>
       <span class="jobname"><label>Job <input id="jobname" type="text" spellcheck="false" autocomplete="off"></label>
         <button id="newjob" title="Start a new job (this one is kept in Saved jobs)">New</button></span>
       <button id="manage">Saved jobs</button>
@@ -63,7 +63,7 @@
       <p class="defaults small"><button type="button" class="linkish" id="defsave"></button>
         <button type="button" class="linkish" id="defuse"></button>
         <button type="button" class="linkish" id="typeremove" hidden>Remove this type</button> <span id="defsaid" role="status"></span></p>
-      <label class="check typelib"><input id="typelib" type="checkbox"> Sheet library for <span id="typelibname"></span> jobs</label>
+      <label class="check typelib"><input id="typelib" type="checkbox"> <span>Sheet library for <span id="typelibname"></span> jobs</span></label>
       <p class="stock" id="stock" hidden><span id="stocknote"></span> <button type="button" class="linkish" id="stockclear">Start on a new sheet instead</button></p>
       <details id="library">
         <summary>Sheet library <span class="small" id="librarycount"></span></summary>
@@ -135,6 +135,9 @@
   </dialog>
 
   <footer class="inside">
+    <p class="made"><a href="https://github.com/ItsJupiter21/nest-bench">nest-bench</a> is a
+      <picture><source srcset="logo/spunwave-lockup-white.svg" media="(prefers-color-scheme: dark)"><img src="logo/spunwave-lockup.svg" width="139" height="28" alt="spunwave"></picture>
+      project</p>
     <p>Nesting by <a href="https://github.com/ItsJupiter21/nest-pack">nest-pack</a>: <a href="https://github.com/JeroenGar/sparrow">sparrow</a>
       (MIT) on <a href="https://github.com/JeroenGar/jagua-rs">jagua-rs</a> (MPL-2.0), by Jeroen Gardeyn, as WebAssembly.
       <a href="THIRD-PARTY.md">Licences</a>. Everything stays in your browser.</p>
