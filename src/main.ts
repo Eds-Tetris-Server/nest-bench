@@ -11,6 +11,7 @@ import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
 import { describePlate } from "./import/step/describe.ts";
 import { surelyTooBig, withoutTooBig } from "./fits.ts";
+import { type FileSplit, dxfFiles, sheetSets, splitName, subStep } from "./export/split.ts";
 import { type Plate, type StepWrite, isStep, placeMatrix, readStep, stepLoaded, writeStep } from "./import/step/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
@@ -882,11 +883,28 @@ function downloadBytes(name: string, data: string | Uint8Array, type: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 const fileBase = () => (job.name || "job").replace(/[\\/:*?"<>|]+/g, " ").trim() || "job";
+// How the DXF and the STEP come: one file for the job, one per group, or one per sheet (this browser remembers it)
+const FILES_KEY = "nest-bench files";
+const filesSelect = $<HTMLSelectElement>("nestfiles");
+filesSelect.value = ["job", "group", "sheet"].includes(localStorage.getItem(FILES_KEY) ?? "") ? localStorage.getItem(FILES_KEY)! : "job";
+filesSelect.addEventListener("change", () => localStorage.setItem(FILES_KEY, filesSelect.value));
+const fileSplit = () => filesSelect.value as FileSplit;
+
+/** Files out: one downloaded as it is, several in a zip. */
+function downloadFiles(files: { name: string; bytes: Uint8Array | string }[], type: string, zipName: string) {
+  if (files.length === 1) { downloadBytes(files[0].name, files[0].bytes, type); return; }
+  const z: Record<string, Uint8Array> = {};
+  for (const f of files) z[f.name] = typeof f.bytes === "string" ? strToU8(f.bytes) : f.bytes;
+  downloadBytes(zipName, zipSync(z), "application/zip");
+}
+
 $("nestdxf").addEventListener("click", () => {
   if (!data || !best) return;
   try {
-    download(`${fileBase()} ${plural(best.sheets, "sheet")}.dxf`, toDxf(data, best.layout), "application/dxf");
-    $("nestsaid").textContent = "DXF saved, in mm: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), the sheets' edges on SHEET.";
+    const files = dxfFiles(fileSplit(), job, parts, data, best.layout, best.sheets, sheetNames)
+      .map((f) => ({ name: `${splitName(fileBase(), f.label)} ${plural(f.sheets, "sheet")}.dxf`, bytes: f.text }));
+    downloadFiles(files, "application/dxf", `${fileBase()} ${plural(files.length, "DXF", "DXFs")}.zip`);
+    $("nestsaid").textContent = `${files.length > 1 ? `${files.length} DXFs saved (a zip)` : "DXF saved"}, in mm: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), the sheets' edges on SHEET.`;
   } catch (e) { $("nestsaid").textContent = (e as Error).message; }
 });
 /**
@@ -911,7 +929,7 @@ function stepJob(): StepWrite | string {
   const byId = new Map(used.map((p) => [p.part.id, p]));
   const w = data.settings.sheet.width, h = data.settings.sheet.height;
   const sheets: StepWrite["sheets"] = Array.from({ length: best.sheets }, (_, i) => ({
-    name: `Sheet ${i + 1}${sheetNames[i] ? ` · ${sheetNames[i]}` : ""}`, w, h, t: flat ? t : 0,
+    name: `Sheet ${i + 1}${sheetNames[i] ? ` · ${sheetNames[i]}` : ""}`, w, h, t: 0,
     at: [1, 0, 0, i * (w + 100), 0, 1, 0, 0, 0, 0, 1, 0], placed: [],
   }));
   for (const pl of best.layout.placements) {
@@ -930,7 +948,11 @@ function stepJob(): StepWrite | string {
       i = product(`drawn:${p.part.id}`, () => ({ name: p.part.id, outline: p.part.outline, holes: p.part.holes ?? [], t: pt }));
     }
     const m = placeMatrix(pl, p.part.w, pt);
-    sheets[pl.sheet ?? 0]?.placed.push({ product: i, name: `${p.part.id} ${(pl.copy ?? 0) + 1}`, m });
+    const sheet = sheets[pl.sheet ?? 0];
+    if (!sheet) continue;
+    sheet.placed.push({ product: i, name: `${p.part.id} ${(pl.copy ?? 0) + 1}`, m });
+    // each sheet's stock as thick as its parts (a job split by thickness has sheets of several)
+    sheet.t = Math.max(sheet.t, pt);
   }
   return { name: job.name || "nested", products, files, sheets };
 }
@@ -941,9 +963,15 @@ $("neststep").addEventListener("click", async () => {
   button.disabled = true;
   $("nestsaid").textContent = "Writing the STEP…";
   try {
-    const bytes = await writeStep(sj);
-    downloadBytes(`${fileBase()} nested.step`, bytes, "model/step");
-    $("nestsaid").textContent = `STEP saved: ${plural(sj.sheets.length, "sheet")}, each an assembly of its stock and its parts, in mm.`;
+    const sets = sheetSets(fileSplit(), sj.sheets.length, sheetNames);
+    const files: { name: string; bytes: Uint8Array }[] = [];
+    for (const set of sets) {
+      if (sets.length > 1) $("nestsaid").textContent = `Writing the STEPs… ${files.length + 1} of ${sets.length}`;
+      const one = sets.length === 1 ? sj : { ...subStep(sj, set.sheets), name: `${sj.name} - ${set.label}` };
+      files.push({ name: `${splitName(fileBase(), set.label)} nested.step`, bytes: await writeStep(one) });
+    }
+    downloadFiles(files, "model/step", `${fileBase()} ${plural(files.length, "STEP", "STEPs")}.zip`);
+    $("nestsaid").textContent = `${files.length > 1 ? `${files.length} STEPs saved (a zip)` : "STEP saved"}: ${plural(sj.sheets.length, "sheet")}, each an assembly of its stock and its parts, in mm.`;
   } catch (e) { $("nestsaid").textContent = `The STEP couldn't be written: ${(e as Error).message}`; } finally { button.disabled = false; }
 });
 /** The job's parts as one 3MF's bodies, when they all are (a 3MF's prints can go back into it), else why not. */

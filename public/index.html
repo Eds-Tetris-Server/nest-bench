@@ -113,7 +113,9 @@
             <span class="small" id="cutsaid" role="status"></span>
           </div>
           <div class="row">
-            <strong>Download</strong> <button type="button" class="button" id="nest3mf" hidden>3MF plates</button>
+            <strong>Download</strong>
+            <label class="small" title="How the DXF and the STEP are cut into files (several come in one zip)">Files <select id="nestfiles"><option value="job">One per job</option><option value="group">One per group</option><option value="sheet">One per sheet</option></select></label>
+            <button type="button" class="button" id="nest3mf" hidden>3MF plates</button>
             <button type="button" class="button" id="nestdxf">DXF</button>
             <button type="button" class="button" id="neststep" hidden>STEP</button>
             <button type="button" class="linkish" id="nestjson">Job JSON</button>

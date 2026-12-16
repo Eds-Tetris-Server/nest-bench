@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
 import { join, extname, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { writeStepFixture } from "./step-fixture.ts";
+import { unzipSync } from "fflate";
 
 const root = resolve(import.meta.dirname, "..");
 execFileSync("node", ["build.mjs"], { cwd: root, stdio: "ignore" });
@@ -105,6 +106,27 @@ try {
     assert.ok(Math.abs(box.min[2]) < 1e-6 && Math.abs(box.max[2] - 6) < 1e-6, `${back.bodies[s].name} lies on the sheet: ${JSON.stringify(box)}`);
     assert.ok(box.min[0] >= -1e-6 && box.min[1] >= -1e-6 && box.max[0] <= 1000 + 1e-6 && box.max[1] <= 600 + 1e-6, `${back.bodies[s].name} is on the sheet: ${JSON.stringify(box)}`);
   }
+  // one file per sheet: a small sheet takes the plates on several sheets, the STEP comes as a zip of one per sheet
+  await ev(`(() => { for (const [id, v] of [["sw", "150"], ["sh", "100"]]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event("input")); i.dispatchEvent(new Event("change")); } })()`);
+  await ev('document.querySelector("#nestgo").click()');
+  await sleep(4000);
+  await ev('document.querySelector("#neststop").click()');
+  await sleep(500);
+  const sheetsNow = Number((await text("nesthead")).match(/on (\d+) sheets?/)?.[1]);
+  assert.ok(sheetsNow >= 2, await text("nesthead"));
+  await ev('(() => { const f = document.getElementById("nestfiles"); f.value = "sheet"; f.dispatchEvent(new Event("change")); })()');
+  for (const f of readdirSync(downloads)) rmSync(join(downloads, f));
+  await ev('document.querySelector("#neststep").click()');
+  const saidZip = await until(() => text("nestsaid"), (s) => /^\d+ STEPs saved|couldn't/.test(s), 60);
+  assert.match(saidZip, new RegExp(`^${sheetsNow} STEPs saved \\(a zip\\)`), saidZip);
+  await sleep(500);
+  const [zipFile] = readdirSync(downloads);
+  assert.match(zipFile, /STEPs\.zip$/, zipFile);
+  const inZip = Object.keys(unzipSync(new Uint8Array(readFileSync(join(downloads, zipFile)))));
+  assert.equal(inZip.length, sheetsNow, inZip.join(", "));
+  assert.ok(inZip.every((n) => /Sheet \d+ nested\.step$/.test(n)), inZip.join(", "));
+  assert.equal(await ev("localStorage.getItem('nest-bench files')"), "sheet");
+
   // a sheet too small for the bracket: marked on its row, its group and the summary, before any nest
   await ev(`(() => { for (const [id, v] of [["sw", "60"], ["sh", "60"]]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event("input")); i.dispatchEvent(new Event("change")); } })()`);
   await sleep(500);
