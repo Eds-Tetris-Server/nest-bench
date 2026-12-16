@@ -38,6 +38,9 @@ if (serve) {
   console.log(`nest-bench: http://localhost:${port}/`);
 } else {
   await esbuild.build(options);
+  // bridge.html's script on its own, unsplit: sharing the page's chunks would move code that finds its workers by
+  // import.meta.url (step.js, worker.js) into chunks/
+  await esbuild.build({ ...options, entryPoints: { bridge: "src/bridge.ts" }, splitting: false });
   // The page asks for this build's script and style by a version (their hash): GitHub Pages lets browsers keep each
   // file 10 minutes, so after a push a browser could otherwise pair the new page with the old script (New, saving and
   // backups then did nothing). The worker takes the script's version (main.ts).

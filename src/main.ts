@@ -1526,6 +1526,36 @@ $("jobbackup").addEventListener("click", async () => {
   catch (e) { $("jobsnote").textContent = `Could not make the backup: ${(e as Error).message}`; }
 });
 $("jobrestore").addEventListener("click", () => $("backupfile").click());
+
+// The beta copies the main site's data (bridge.ts on the main site; `?copyfrom=<origin>` names another, for tests).
+const MAIN_SITE = new URLSearchParams(location.search).get("copyfrom") || "https://nest.spunwave.com";
+$("jobcopymain").hidden = !(location.hostname === "beta.nest.spunwave.com" || new URLSearchParams(location.search).has("copyfrom"));
+$("jobcopymain").addEventListener("click", async () => {
+  const from = new URL(MAIN_SITE).host;
+  if (!confirm(`Copy all jobs, library sheets, workholding and job types from ${from} into this site? What has the same name here is replaced by ${from}'s.`)) return;
+  $("jobsnote").textContent = `Copying from ${from}...`;
+  try { await restore(await copyFromMain(), from); }
+  catch (e) { $("jobsnote").textContent = `Could not copy from ${from}: ${(e as Error).message}`; }
+});
+/** The main site's data as a backup, through its bridge page in a hidden frame. */
+function copyFromMain(): Promise<Uint8Array> {
+  const origin = new URL(MAIN_SITE).origin;
+  const frame = el("iframe", { src: `${origin}/bridge.html`, hidden: true, title: "copy" }) as HTMLIFrameElement;
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const done = () => { clearTimeout(timer); window.removeEventListener("message", on); frame.remove(); };
+    const timer = setTimeout(() => { done(); reject(new Error("it did not answer")); }, 30000);
+    const on = (e: MessageEvent) => {
+      if (e.origin !== origin || e.source !== frame.contentWindow) return;
+      if (e.data?.type === "nest-bench bridge ready") frame.contentWindow!.postMessage({ type: "nest-bench copy" }, origin);
+      else if (e.data?.type === "nest-bench copy") {
+        done();
+        if (e.data.error) reject(new Error(e.data.error)); else resolve(new Uint8Array(e.data.bytes));
+      }
+    };
+    window.addEventListener("message", on);
+    document.body.append(frame);
+  });
+}
 $<HTMLInputElement>("backupfile").addEventListener("change", async (e) => {
   const input = e.target as HTMLInputElement;
   const f = input.files?.[0];

@@ -13,7 +13,7 @@ execFileSync("node", ["build.mjs"], { cwd: root, stdio: "inherit" });
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".md": "text/plain" };
 const server = createServer((req, res) => {
   const path = join(root, "dist", decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html"));
-  try { res.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream" }); res.end(readFileSync(path)); }
+  try { const body = readFileSync(path); res.writeHead(200, { "content-type": TYPES[extname(path)] || "application/octet-stream" }); res.end(body); }
   catch { res.writeHead(404); res.end(); }
 }).listen(0);
 // A non-loopback HTTP origin exercises startup and storage without secure-context APIs.
@@ -248,7 +248,7 @@ try {
   const q2 = await send("DOM.querySelector", { nodeId: doc2.root.nodeId, selector: "#backupfile" });
   await send("DOM.setFileInputFiles", { nodeId: q2.nodeId, files: [join(downloads, zip)] });
   await sleep(1500);
-  assert.match(await text("jobsnote"), /^3 jobs and 1 library sheet opened from the backup\.$/);
+  assert.match(await text("jobsnote"), /^3 jobs, 1 library sheet, \d+ workholdings? and \d+ job types? opened from the backup\.$/);
   // An OBJ cube and a bed that fits just one copy.
   await click("#manage");
   await click("#jobnew");

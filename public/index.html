@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+    content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; frame-src https://nest.spunwave.com http://localhost:*; base-uri 'none'; form-action 'none'">
   <title>nest-bench</title>
   <meta name="description" content="Make nesting jobs in the browser: import DXF, SVG, STEP, STL, OBJ and 3MF parts, set up the sheets, nest them and export the layout. Everything stays in your browser.">
   <link rel="icon" href="logo/nest-bench.svg" type="image/svg+xml">
@@ -155,6 +155,7 @@
         <button type="button" class="linkish" id="jobnew">New job</button>
         <button type="button" class="linkish" id="jobbackup">Download a backup of all jobs</button>
         <button type="button" class="linkish" id="jobrestore">Open a backup…</button>
+        <button type="button" class="linkish" id="jobcopymain" hidden>Copy everything from nest.spunwave.com</button>
         <input type="file" id="backupfile" accept=".zip,.json,application/zip,application/json" hidden>
       </div>
   </dialog>

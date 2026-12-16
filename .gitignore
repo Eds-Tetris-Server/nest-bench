@@ -5,3 +5,4 @@ dist/
 .claude/
 .browser-test-ff/
 .browser-test-step/
+.browser-test-copy/

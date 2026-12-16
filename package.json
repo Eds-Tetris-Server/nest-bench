@@ -10,7 +10,7 @@
     "serve": "node build.mjs --serve",
     "typecheck": "tsc --noEmit",
     "test": "node --test 'test/**/*.test.ts'",
-    "test:browser": "node test/browser.mjs",
+    "test:browser": "node test/browser.mjs && node test/copy-browser.mjs --no-build",
     "test:firefox": "node test/firefox.mjs",
     "test:step": "node test/step-browser.mjs"
   },
