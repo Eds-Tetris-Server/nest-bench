@@ -17,6 +17,8 @@ export interface JobType {
   id: string; name: string; prints: boolean; defaults: Defaults;
   /** Whether its jobs use the sheet library (partly used sheets saved as cut); default: not for prints. */
   library?: boolean;
+  /** The workholding its new jobs start with (ids in the workholding library). */
+  holdings?: string[];
 }
 
 export const usesLibrary = (t: JobType) => t.library ?? !t.prints;

@@ -73,6 +73,16 @@
         <p class="small">Sheets saved as cut: what was used is a no-go zone, so the next job uses the rest.</p>
         <div class="libgrid" id="libitems"></div>
       </details>
+      <p class="stock" id="holdnote" hidden></p>
+      <details id="holdlib">
+        <summary>Workholding <span class="small" id="holdcount"></span></summary>
+        <p class="small">Clamps, screws and fixtures: no-go zones on every sheet, kept for good and for any material,
+          measured from the sheet's lower left corner. From a DXF or SVG (its closed shapes; a shape on a layer named
+          "sheet" sets the corner, else the drawing's own origin does), or typed in.</p>
+        <p class="holdadd"><label class="button">From a drawing… <input type="file" id="holdfile" accept=".dxf,.svg" hidden></label>
+          <button type="button" class="linkish" id="holdnew">New, to type in</button> <span class="small" id="holdsaid" role="status"></span></p>
+        <div class="libgrid" id="holditems"></div>
+      </details>
     </section>
 
     <section id="nest" aria-labelledby="nesthead2">

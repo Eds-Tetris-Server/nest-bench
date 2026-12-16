@@ -20,7 +20,8 @@ const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", s
 import { type Job, type JobPart, type PartEdit, type Source, type Turn, drawingOf, forget, fromBase64, importOf, jobParts, newJob, ownThickness, settingsFrom, sourceFrom, STEP_READER, stocksOf, toExport } from "./job.ts";
 import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
-import { type StockSheet, storeEvents, backup, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, restoreBackup, saveJob, saveSheet } from "./store.ts";
+import { type StockSheet, storeEvents, backup, deleteHolding, deleteJob, deleteSheet, keepStorage, listHoldings, listJobs, listSheets, loadJob, restoreBackup, saveHolding, saveJob, saveSheet } from "./store.ts";
+import { type Holding, type HoldItem, circleItem, itemsFromDrawing, jobHolding, rectItem } from "./holding.ts";
 
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -533,7 +534,7 @@ function renderParts() {
   });
   if ($("nestcard").hidden) {
     const { width, height } = job.sheet;
-    $("blank").innerHTML = sheetSvg(width, height, [...(job.keepOut ?? []).filter((z) => !z.sheet), ...(stocksOf(job)[0]?.keepOut ?? [])]);
+    $("blank").innerHTML = sheetSvg(width, height, [...(job.keepOut ?? []).filter((z) => !z.sheet), ...(stocksOf(job)[0]?.keepOut ?? []), ...(job.holdings ?? []).flatMap((h) => h.zones)]);
     $("blank").prepend(el("figcaption", {}, `Sheet 1 · ${mm(width)} × ${mm(height)} mm`));
     $("blank").append(el("p", { className: "small" }, parts.length ? "Choose Nest to arrange the parts." : "Open files or drop them anywhere to begin."));
   }
@@ -630,6 +631,7 @@ function renderDefaults() {
 function renderSheet() {
   renderDefaults();
   renderLibrary();
+  renderHoldings();
   for (const [id, k] of Object.entries(sheetInputs)) $<HTMLInputElement>(id).value = String(job.sheet[k]);
   $<HTMLInputElement>("sd").value = String(job.distance);
   $<HTMLSelectElement>("sg").value = job.grain ?? "";
@@ -640,7 +642,7 @@ function renderSheet() {
 for (const [id, k] of Object.entries(sheetInputs)) {
   $<HTMLInputElement>(id).addEventListener("input", (e) => {
     const v = +(e.target as HTMLInputElement).value;
-    if (Number.isFinite(v) && (e.target as HTMLInputElement).value !== "") { job.sheet[k] = v; changed(); if (k !== "margin") renderLibrary(); }
+    if (Number.isFinite(v) && (e.target as HTMLInputElement).value !== "") { job.sheet[k] = v; changed(); if (k !== "margin") { renderLibrary(); renderHoldings(); } }
   });
 }
 $<HTMLInputElement>("sd").addEventListener("input", (e) => { const v = (e.target as HTMLInputElement).value; if (v !== "" && +v >= 0) { job.distance = +v; changed(); } });
@@ -653,6 +655,8 @@ function useType(t: JobType) {
   job.type = t.id;
   usedType(t);
   if (!usesLibrary(t)) { delete job.stock; delete job.stocks; }
+  // its workholding instead of the last type's (renderHoldings fills it in)
+  delete job.holdings;
   applyDefaults(job, t.defaults);
   applyBed();
   renderSheet(); changed();
@@ -1202,6 +1206,114 @@ async function renderLibrary() {
   }));
   showStock();
 }
+
+// ---------------------------------------------------------------- workholding: zones on every sheet, kept for good
+
+let holdingList: Holding[] = [];
+
+/** The workholding library, and which of it this job uses (a new job: its type's). */
+async function renderHoldings() {
+  try { holdingList = await listHoldings(); } catch { /* (no IndexedDB) */ }
+  const types = loadTypes(), t = typeOf(job, types);
+  $("holdlib").hidden = t.prints;
+  if (job.holdings === undefined) {
+    job.holdings = holdingList.filter((h) => t.holdings?.includes(h.id)).map(jobHolding);
+    // (an empty new job isn't saved for it: only drawn)
+    if (job.holdings.length) { if (job.sources.length) changed(); else renderParts(); }
+  }
+  $("holdcount").textContent = holdingList.length ? `(${holdingList.length})` : "";
+  const using = job.holdings ?? [];
+  $("holdnote").hidden = t.prints || !using.length;
+  $("holdnote").textContent = using.length
+    ? `Workholding on every sheet: ${using.map((h) => `"${h.name}" (${plural(h.zones.length, "zone")})`).join(", ")}.` : "";
+  $("holditems").replaceChildren(...holdingList.map((h) => holdingCard(h, t, types)));
+}
+
+/** An entry changed: saved, and the job's copy of it too. */
+async function holdingChanged(h: Holding) {
+  h.updated = Date.now();
+  await saveHolding(h);
+  const k = (job.holdings ?? []).findIndex((x) => x.id === h.id);
+  if (k >= 0) { job.holdings![k] = jobHolding(h); changed(); }
+  renderHoldings();
+}
+
+function holdingCard(h: Holding, t: JobType, types: JobType[]): HTMLElement {
+  const used = (job.holdings ?? []).some((x) => x.id === h.id);
+  const pic = el("div");
+  pic.innerHTML = sheetSvg(job.sheet.width, job.sheet.height, h.items.map((i) => i.zone));
+  const name = el("input", { type: "text", value: h.name, className: "name" });
+  name.setAttribute("aria-label", "Workholding name");
+  name.addEventListener("change", () => { h.name = name.value.trim() || h.name; holdingChanged(h); });
+  const use = el("button", { type: "button", className: `holduse ${used ? "linkish" : "button"}`, textContent: used ? "Don't use it" : "Use it in this job" });
+  use.addEventListener("click", () => {
+    const rest = (job.holdings ?? []).filter((x) => x.id !== h.id);
+    job.holdings = used ? rest : [...rest, jobHolding(h)];
+    changed();
+    renderHoldings();
+  });
+  const always = el("input", { type: "checkbox", checked: !!t.holdings?.includes(h.id) });
+  always.addEventListener("change", () => {
+    const mine = (t.holdings ?? []).filter((id) => id !== h.id);
+    t.holdings = always.checked ? [...mine, h.id] : mine;
+    saveTypes(types.map((x) => (x.id === t.id ? t : x)));
+  });
+  const del = el("button", { type: "button", className: "linkish small", textContent: "Delete" });
+  del.addEventListener("click", async () => {
+    if (!confirm(`Delete "${h.name}" from the workholding library?`)) return;
+    await deleteHolding(h.id);
+    if (used) { job.holdings = (job.holdings ?? []).filter((x) => x.id !== h.id); changed(); }
+    renderHoldings();
+  });
+  // its zones, each to take out, and one more typed in
+  const list = el("ul", { className: "holdzones small" }, ...h.items.map((item, k) => {
+    const out = el("button", { type: "button", className: "linkish small", textContent: "Take out", title: `Take out ${item.label}` });
+    out.addEventListener("click", () => { h.items.splice(k, 1); holdingChanged(h); });
+    return el("li", {}, el("span", { textContent: item.label }), out);
+  }));
+  const kind = el("select", {}, el("option", { value: "rect", textContent: "Rectangle" }), el("option", { value: "circle", textContent: "Circle" }));
+  const field = (label: string) => { const i = el("input", { type: "number", step: "any" }); i.setAttribute("aria-label", label); return [i, el("label", {}, `${label} `, i)] as const; };
+  const [x, xl] = field("x"), [y, yl] = field("y"), [w, wl] = field("w"), [hh, hl] = field("h"), [d, dl] = field("⌀");
+  dl.hidden = true;
+  kind.addEventListener("change", () => { const c = kind.value === "circle"; wl.hidden = hl.hidden = c; dl.hidden = !c; });
+  const add = el("button", { type: "button", className: "linkish", textContent: "Add" });
+  add.addEventListener("click", () => {
+    const v = (i: HTMLInputElement) => (i.value.trim() === "" ? NaN : +i.value);
+    let item: HoldItem | null = null;
+    if (kind.value === "circle" && v(d) > 0 && Number.isFinite(v(x)) && Number.isFinite(v(y))) item = circleItem(v(x), v(y), v(d));
+    if (kind.value === "rect" && v(w) > 0 && v(hh) > 0 && Number.isFinite(v(x)) && Number.isFinite(v(y))) item = rectItem(v(x), v(y), v(w), v(hh));
+    if (!item) { $("holdsaid").textContent = "A zone needs x, y and a size over 0 (mm, from the sheet's lower left corner)."; return; }
+    $("holdsaid").textContent = "";
+    h.items.push(item);
+    holdingChanged(h);
+  });
+  const zones = el("details", {}, el("summary", { className: "small", textContent: `${plural(h.items.length, "zone")}${h.from ? ` · from ${h.from}` : ""}` }), list,
+    el("div", { className: "holdform small" }, kind, xl, yl, wl, hl, dl, add));
+  return el("div", { className: `libitem${used ? " current" : ""}` }, pic, name, zones,
+    el("label", { className: "check small" }, always, ` Always for ${t.name} jobs`),
+    el("div", { className: "row" }, use, del));
+}
+
+$<HTMLInputElement>("holdfile").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement, f = input.files?.[0];
+  input.value = "";
+  if (!f) return;
+  try {
+    const { items, origin } = itemsFromDrawing(f.name, await f.text());
+    const h: Holding = { id: uuid(), name: f.name.replace(/\.[^.]*$/, ""), items, updated: Date.now(), from: f.name };
+    await saveHolding(h);
+    $("holdsaid").textContent = `Added "${h.name}": ${plural(items.length, "zone")}, from ${origin === "sheet" ? "the corner of its sheet layer" : "the drawing's origin"}.`;
+    renderHoldings();
+  } catch (err) { $("holdsaid").textContent = (err as Error).message; }
+});
+$("holdnew").addEventListener("click", async () => {
+  const h: Holding = { id: uuid(), name: "Workholding", items: [], updated: Date.now() };
+  await saveHolding(h);
+  await renderHoldings();
+  const cards = $("holditems").querySelectorAll<HTMLDetailsElement>(".libitem details");
+  const k = holdingList.findIndex((x) => x.id === h.id);
+  if (cards[k]) cards[k].open = true;
+});
 
 /** A library sheet's material and thickness, as words. */
 const kindLabel = (s: { material?: string; t?: number }) => [s.material, s.t !== undefined ? `${mm(s.t)} mm` : ""].filter(Boolean).join(", ");

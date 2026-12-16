@@ -153,6 +153,40 @@ try {
   assert.equal(await ev(`document.querySelectorAll("#nestview .zone").length`), 1);
   await shot("3-on-the-offcut");
 
+  // workholding from a drawing: its sheet layer sets the corner, the clamps (a strip 60 wide on the right) are a zone on every sheet
+  const bed = join(profile, "bed.dxf");
+  const poly = (layer, pts) => ["0", "LWPOLYLINE", "8", layer, "90", String(pts.length), "70", "1", ...pts.flatMap(([x, y]) => ["10", String(x), "20", String(y)])];
+  writeFileSync(bed, ["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES",
+    ...poly("Sheet", [[100, 100], [1100, 100], [1100, 700], [100, 700]]), ...poly("clamps", [[1040, 100], [1100, 100], [1100, 700], [1040, 700]]),
+    "0", "ENDSEC", "0", "EOF", ""].join("\n"));
+  await ev(`document.getElementById("holdlib").open = true`);
+  {
+    const doc = await send("DOM.getDocument");
+    const q = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#holdfile" });
+    await send("DOM.setFileInputFiles", { nodeId: q.nodeId, files: [bed] });
+  }
+  await sleep(800);
+  assert.equal(await text("holdsaid"), 'Added "bed": 1 zone, from the corner of its sheet layer.');
+  assert.match(await ev(`document.querySelector("#holditems .holdzones").textContent`), /Shape 60 × 600 at 940, 0/);
+  await click("#holditems .holduse");
+  await sleep(300);
+  assert.equal(await text("holdnote"), 'Workholding on every sheet: "bed" (1 zone).');
+  const headHeld = await nest(6);
+  assert.match(headHeld, /^All 4 copies on 1 sheet/, headHeld);
+  // the offcut's used part and the clamps: one path of the sheet's zones, two loops
+  assert.equal(await ev(`(document.querySelector("#nestview .zone").getAttribute("d").match(/M/g) ?? []).length`), 2);
+  await shot("3b-workholding");
+  // a type's workholding: its new jobs start with it
+  await ev(`document.querySelector("#holditems input[type=checkbox]").click()`);
+  await click("#jobnew");
+  await sleep(500);
+  assert.equal(await text("holdnote"), 'Workholding on every sheet: "bed" (1 zone).');
+  await ev(`document.querySelector("#holditems input[type=checkbox]").click()`);
+  assert.equal(await ev(`document.querySelector("#holditems .holduse").textContent`), "Don't use it");
+  await click("#holditems .holduse");
+  await sleep(300);
+  assert.equal(await ev(`document.getElementById("holdnote").hidden`), true);
+
   // a slicer project: its bed is the sheet, prints aren't turned over, the nested plates go back into a 3MF
   await click("#jobnew");
   await sleep(300);

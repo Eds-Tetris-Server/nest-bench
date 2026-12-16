@@ -4,10 +4,11 @@
 // (every edit) then writes only the job, not its files again.
 import type { Zone } from "nest-pack";
 import type { Job, Source } from "./job.ts";
+import type { Holding } from "./holding.ts";
 import { fromBase64, toBase64 } from "./job.ts";
 import { type FileData, BACKUP, readBackupFile, writeBackupFile } from "./backup.ts";
 
-const DB = "nest-bench", JOBS = "jobs", SHEETS = "sheets", FILES = "files";
+const DB = "nest-bench", JOBS = "jobs", SHEETS = "sheets", FILES = "files", HOLDINGS = "holdings";
 
 /** A sheet in the library: partly used (its used area a no-go zone), to start another job on. */
 export interface StockSheet {
@@ -37,12 +38,13 @@ let opened: Promise<IDBDatabase> | null = null;
 export const storeEvents = new EventTarget();
 function db(): Promise<IDBDatabase> {
   opened ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB, 3);
+    const r = indexedDB.open(DB, 4);
     r.onupgradeneeded = () => {
       const names = r.result.objectStoreNames;
       if (!names.contains(JOBS)) r.result.createObjectStore(JOBS, { keyPath: "id" });
       if (!names.contains(SHEETS)) r.result.createObjectStore(SHEETS, { keyPath: "id" });
       if (!names.contains(FILES)) r.result.createObjectStore(FILES, { keyPath: "hash" });
+      if (!names.contains(HOLDINGS)) r.result.createObjectStore(HOLDINGS, { keyPath: "id" });
     };
     r.onblocked = () => storeEvents.dispatchEvent(new Event("blocked"));
     r.onsuccess = () => {
@@ -157,13 +159,21 @@ export async function listSheets(): Promise<StockSheet[]> {
   return all.sort((a, b) => b.updated - a.updated);
 }
 
+export const saveHolding = (h: Holding) => request("readwrite", (st) => st.put(JSON.parse(JSON.stringify(h))), HOLDINGS);
+export const deleteHolding = (id: string) => request("readwrite", (st) => st.delete(id), HOLDINGS);
+/** The workholding library, by name. */
+export async function listHoldings(): Promise<Holding[]> {
+  const all = await request<Holding[]>("readonly", (st) => st.getAll(), HOLDINGS);
+  return all.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Asks the browser to keep this site's storage; true when it will. */
 export async function keepStorage(): Promise<boolean> {
   if (!navigator.storage?.persist) return false;
   return (await navigator.storage.persisted()) || navigator.storage.persist();
 }
 
-/** Every job, library sheet and file, as one backup file (a zip). */
+/** Every job, library sheet, workholding and file, as one backup file (a zip). */
 export async function backup(): Promise<Uint8Array> {
   const jobs = await listJobs();
   const files = new Map<string, FileData>();
@@ -172,7 +182,7 @@ export async function backup(): Promise<Uint8Array> {
     if (d !== undefined) files.set(hash, d);
   }
   // jobs saved before files were kept apart carry their text: kept as it is
-  return writeBackupFile(jobs, await listSheets(), files);
+  return writeBackupFile(jobs, await listSheets(), files, await listHoldings());
 }
 
 /** Opens a backup file into this browser: its jobs (with their files) and library sheets; how many of each. */
@@ -180,6 +190,7 @@ export async function restoreBackup(bytes: Uint8Array): Promise<{ jobs: number; 
   const b = readBackupFile(bytes);
   for (const j of b.jobs) await saveJob(await filled(j, async (h) => b.files.get(h)));
   for (const s of b.sheets) await saveSheet(s);
+  for (const h of b.holdings) await saveHolding(h);
   return { jobs: b.jobs.length, sheets: b.sheets.length };
 }
 

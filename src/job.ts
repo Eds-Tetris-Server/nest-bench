@@ -2,6 +2,7 @@
 // afterwards, and the sheet. The nest-layout export (the JSON nest-pack runs) is made from it; everything that changes
 // the layout is in that export.
 import { guessMaterial } from "./materials.ts";
+import type { JobHolding } from "./holding.ts";
 import { uuid } from "./uuid.ts";
 import type { ExportData, Layout, Part, Zone } from "nest-pack";
 import { loopPieces } from "./draw.ts";
@@ -75,6 +76,8 @@ export interface Job {
   /** Sheets from the library to start on, in order: each one's used area a no-go zone on its sheet (the first of its
    * group's sheets, the next, ...). */
   stocks?: Stock[];
+  /** Workholding from its library: its zones on every sheet. None: the job type's (main.ts fills them in). */
+  holdings?: JobHolding[];
   /** (Jobs saved before several could be chosen: the one sheet from the library. Read by stocksOf.) */
   stock?: Stock;
   /** The best layout of the last run, with the export it was made for (to tell when it is out of date). */
@@ -280,7 +283,8 @@ export function toExport(job: Job, parts = jobParts(job), stocks = stocksOf(job)
   const settings: ExportData["settings"] = { sheet: { ...job.sheet }, distance: job.distance, partsInHoles: job.partsInHoles };
   if (job.grain) settings.grain = job.grain;
   if (job.maxSheets) settings.maxSheets = job.maxSheets;
-  const zones = [...(job.keepOut || []), ...stocks.flatMap((st, i) => st.keepOut.map((z) => ({ ...z, sheet: i })))];
+  const zones = [...(job.keepOut || []), ...stocks.flatMap((st, i) => st.keepOut.map((z) => ({ ...z, sheet: i }))),
+    ...(job.holdings ?? []).flatMap((h) => h.zones.map((z) => { const { sheet: _, ...every } = z; return every; }))];
   if (zones.length) settings.keepOut = zones;
   return { format: "nest-layout 4", units: "mm", settings, parts: parts.filter((p) => p.part.copies > 0).map((p) => p.part) };
 }
