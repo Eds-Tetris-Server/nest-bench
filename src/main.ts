@@ -1,7 +1,8 @@
 // The nest-bench page: files into parts (each file reviewed), the part list, the sheet, the run, and saved jobs.
 // nest-pack is used only through its stable API (its API.md).
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
-import type { ExportData, Frame, Best } from "nest-pack";
+import type { ExportData, Frame, Best, Layout } from "nest-pack";
+import { groupExport, joinedExport, joinLayouts, materialGroups } from "./groups.ts";
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { JOIN, type Kind, layerRole } from "./import/index.ts";
 
@@ -295,6 +296,9 @@ function renderParts() {
   });
   $("partrows").replaceChildren(...rows);
   $("partlist").hidden = !parts.length;
+  const materials = new Set(parts.filter((p) => p.part.copies > 0).map((p) => p.material?.name ?? ""));
+  $("sbymatl").hidden = materials.size < 2;
+  $("sbymatl").title = `${plural(materials.size, "material")}: ${[...materials].map((m) => m || "none").join(", ")}`;
   const used = parts.filter((p) => p.part.copies > 0);
   const ts = [...new Set(used.filter((p) => p.part.t !== undefined).map((p) => Math.round(p.part.t! * 100) / 100))].sort((a, b) => a - b);
   $("partsum").textContent = parts.length ? `${plural(used.length, "part")}, ${plural(used.reduce((n, p) => n + p.part.copies, 0), "copy", "copies")} to nest.` +
@@ -309,6 +313,7 @@ function renderSheet() {
   $<HTMLInputElement>("sd").value = String(job.distance);
   $<HTMLSelectElement>("sg").value = job.grain ?? "";
   $<HTMLInputElement>("smax").value = job.maxSheets ? String(job.maxSheets) : "";
+  $<HTMLInputElement>("sbymat").checked = job.byMaterial !== false;
   $<HTMLInputElement>("sholes").checked = job.partsInHoles;
 }
 for (const [id, k] of Object.entries(sheetInputs)) {
@@ -319,18 +324,21 @@ for (const [id, k] of Object.entries(sheetInputs)) {
 }
 $<HTMLInputElement>("sd").addEventListener("input", (e) => { const v = (e.target as HTMLInputElement).value; if (v !== "" && +v >= 0) { job.distance = +v; changed(); } });
 $<HTMLSelectElement>("sg").addEventListener("change", (e) => { const v = (e.target as HTMLSelectElement).value; job.grain = v === "width" || v === "height" ? v : undefined; changed(); });
+$<HTMLInputElement>("sbymat").addEventListener("change", (e) => { job.byMaterial = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("smax").addEventListener("input", (e) => { const v = Math.round(+(e.target as HTMLInputElement).value); job.maxSheets = v >= 1 ? v : undefined; changed(); });
 $<HTMLInputElement>("sholes").addEventListener("change", (e) => { job.partsInHoles = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("jobname").addEventListener("input", (e) => { job.name = (e.target as HTMLInputElement).value || "Untitled"; changed(); });
 
 // ---------------------------------------------------------------- nesting
 
-let run: ReturnType<typeof startNesting> | null = null;
+let run: { stop(): void; watch(on: boolean): void } | null = null;
 let data: ExportData | null = null;
 let best: (Best & { efficiency?: number }) | null = null;
 let started = 0, tries = 0, ended = "", timer = 0;
 let latest: Frame | null = null, drawQueued = false;
 
+/** What a layout was made for: the job's export, and whether each material had its own sheets. */
+const resultKey = () => exportKey(toExport(job, parts)) + (materialGroups(job, parts).length ? " by material" : "");
 const exportKey = (e: ExportData) => { const t = JSON.stringify(e); let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return `${t.length}:${h.toString(16)}`; };
 
 function createWorker() {
@@ -353,7 +361,8 @@ function showState() {
     const placed = best.layout.placements.length;
     head = `${placed === total ? "All" : `${placed} of`} ${plural(total, "copy", "copies")} on ${plural(best.sheets, "sheet")}`;
   }
-  $("nesthead").textContent = head;
+  const groups = best && job.result?.names?.length ? new Set(job.result.names).size : 0;
+  $("nesthead").textContent = head + (groups > 1 ? `, ${plural(groups, "material")} apart` : "");
   const use = best?.efficiency !== undefined ? `${Math.round(best.efficiency * 100)}% packed. ` : "";
   $("neststate").textContent = use + (started ? `${plural(tries, "try", "tries")} in ${seconds} s.\n` : "\n") + (ended || "Press Stop when it is good enough.");
   $("nestcard").classList.toggle("finished", !!ended);
@@ -382,7 +391,7 @@ function showBest() {
 
 function showResultState() {
   if (run || !job.result) return;
-  const stale = !data || exportKey(toExport(job, parts)) !== job.result.madeFor;
+  const stale = !data || resultKey() !== job.result.madeFor;
   $("nestsaid").textContent = stale ? "The job has changed since this layout was made: nest again." : "";
 }
 
@@ -390,14 +399,24 @@ function startRun() {
   stopRun();
   $("nestproblem").hidden = true;
   const e = toExport(job, parts);
-  const parsed: { data?: ExportData; error?: string } = e.parts.length ? parseExport(e) : { error: "There are no parts to nest: add some files." };
-  if (!parsed.error && !canWatch() && e.settings.maxSheets) parsed.error = "A limit on the sheets needs WebAssembly, which is off in this browser.";
-  if (parsed.error || !parsed.data) {
-    $("nestproblem").textContent = parsed.error ?? "";
+  const groups = materialGroups(job, parts);
+  const exports = groups.length ? groups.map((g, k) => groupExport(job, g, k === 0)) : [e];
+  let error = e.parts.length ? undefined : "There are no parts to nest: add some files.";
+  const datas: ExportData[] = [];
+  exports.forEach((x, k) => {
+    if (error) return;
+    const p = parseExport(x);
+    if (p.error || !p.data) error = groups.length ? `${groups[k].material?.name || "Parts with no material"}: ${p.error}` : p.error;
+    else datas.push(p.data);
+  });
+  if (!error && !canWatch() && e.settings.maxSheets) error = "A limit on the sheets needs WebAssembly, which is off in this browser.";
+  const whole = groups.length && !error ? parseExport(joinedExport(job, parts)) : { data: datas[0], error: undefined };
+  if (error || whole.error || !whole.data) {
+    $("nestproblem").textContent = error ?? whole.error ?? "";
     $("nestproblem").hidden = false;
     return;
   }
-  data = parsed.data;
+  data = whole.data;
   best = null; tries = 0; ended = ""; started = performance.now(); latest = null;
   $("nestview").innerHTML = svg(data, [], 1, 0, { lying: true });
   $("nestmissing").hidden = true;
@@ -407,26 +426,42 @@ function startRun() {
   $("nestcard").hidden = false;
   const can = canWatch();
   $("nestliveview").innerHTML = "";
-  $("nestlivestate").textContent = can ? "Starting..." : "Watching needs WebAssembly, which is off in this browser.";
+  $("nestlivestate").textContent = can ? (groups.length ? `Starting (watching ${groups[0].material?.name || "the first material"})...` : "Starting...") : "Watching needs WebAssembly, which is off in this browser.";
   showState();
   timer = window.setInterval(showState, 200);
-  const madeFor = exportKey(e);
-  const mine = run = startNesting(data, {
+  const madeFor = resultKey();
+  // several materials: their nests run side by side, the cores shared out (at least 2 workers each)
+  const cores = navigator.hardwareConcurrency || 4;
+  const workers = groups.length ? Math.max(2, Math.floor(Math.min(16, cores - 1) / groups.length)) : undefined;
+  const bests: (Best | null)[] = datas.map(() => null), triesOf = datas.map(() => 0);
+  let names: string[] = [];
+  const onBest = (k: number, b: Best) => {
+    bests[k] = b; triesOf[k] = b.tries; tries = triesOf.reduce((a, t) => a + t, 0);
+    if (groups.length) {
+      const j = joinLayouts(groups, bests, data!.settings as Layout["settings"]);
+      names = j.names;
+      best = { layout: j.layout, sheets: j.sheets, tries, tooBig: bests.flatMap((x) => x?.tooBig ?? []) };
+    } else best = b;
+    showBest(); showState();
+    job.result = { layout: best.layout, sheets: best.sheets, efficiency: best.efficiency, madeFor, at: Date.now(), ...(names.length ? { names } : {}) };
+    clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1000);
+  };
+  const handles = datas.map((d, k) => startNesting(d, {
     createWorker,
-    onBest: (b) => {
-      best = b; tries = b.tries; showBest(); showState();
-      job.result = { layout: b.layout, sheets: b.sheets, efficiency: best.efficiency, madeFor, at: Date.now() };
-      clearTimeout(saveTimer); saveTimer = window.setTimeout(save, 1000);
-    },
-    onProgress: (p) => { tries = p.tries; },
-    ...(can ? { onFrame, watching: $<HTMLDetailsElement>("nestlive").open } : {}),
-  });
-  mine.done.then((result) => {
-    if (run !== mine || result.stopped) return;
-    ended = result.none ? "No part fits on the sheet." : "No better layout in the last minute, so it stopped.";
+    ...(workers ? { workers } : {}),
+    onBest: (b) => onBest(k, b),
+    onProgress: (p) => { triesOf[k] = p.tries; tries = triesOf.reduce((a, t) => a + t, 0); },
+    ...(can && k === 0 ? { onFrame, watching: $<HTMLDetailsElement>("nestlive").open } : {}),
+  }));
+  const mine = run = { stop: () => handles.forEach((h) => h.stop()), watch: (on: boolean) => handles[0].watch(on) };
+  Promise.all(handles.map((h) => h.done)).then((results) => {
+    if (run !== mine || results.some((r) => r.stopped)) return;
+    const none = results.map((r, k) => (r.none ? groups[k]?.material?.name ?? "" : null)).filter((x) => x !== null);
+    ended = none.length === results.length ? "No part fits on the sheet." : none.length ? `No part of ${none.join(", ")} fits on the sheet.` : "No better layout in the last minute, so it stopped.";
     run = null; clearInterval(timer); showState();
   }, (err: Error) => {
     if (run !== mine) return;
+    handles.forEach((h) => h.stop());
     ended = `The browser could not run the nesting: ${err.message}`;
     run = null; clearInterval(timer); showState();
   });
@@ -489,7 +524,7 @@ $("nest3mf").addEventListener("click", () => {
     const bed = bedOf(bytes)?.bed ?? { x: 0, y: 0, width: job.sheet.width, height: job.sheet.height };
     importOf(pj.source);
     const mmPerUnit = pj.source.options!.mmPerUnit;
-    const w = write3mf(bytes, mmPerUnit, pj.parts, best.layout.placements, bed);
+    const w = write3mf(bytes, mmPerUnit, pj.parts, best.layout.placements, bed, job.result?.names ?? []);
     downloadBytes(`${fileBase()} nested.3mf`, w.bytes, "model/3mf");
     $("nestsaid").textContent = `3MF saved: ${plural(best.sheets, "plate")} nested` + (w.plates > best.sheets ? `, then ${plural(w.plates - best.sheets, "plate")} of what wasn't in the job or didn't fit` : "") +
       (w.clones ? `; ${plural(w.clones, "copy", "copies")} added` : "") + ". Open it in Bambu Studio or OrcaSlicer and slice.";
@@ -505,9 +540,8 @@ function showSaved() {
   $("nestcard").hidden = true;
   $("cutsaid").textContent = "";
   if (!job.result) return;
-  const e = toExport(job, parts);
-  if (exportKey(e) !== job.result.madeFor) return;
-  const parsed = parseExport(e);
+  if (resultKey() !== job.result.madeFor) return;
+  const parsed = parseExport(materialGroups(job, parts).length ? joinedExport(job, parts) : toExport(job, parts));
   if (!parsed.data) return;
   data = parsed.data;
   best = { layout: job.result.layout, sheets: job.result.sheets, tries: 0, tooBig: [] };

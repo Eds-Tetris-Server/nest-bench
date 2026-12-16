@@ -43,12 +43,14 @@ export interface Job {
   grain?: "width" | "height";
   partsInHoles: boolean;
   maxSheets?: number;
+  /** false: all materials on the same sheets (default: each material on its own, when the parts have several). */
+  byMaterial?: boolean;
   /** No-go zones of the job's own (from a nest-layout export opened into it), as it gave them. */
   keepOut?: Zone[];
   /** A sheet from the library to start on: its used area is a no-go zone on the first sheet. */
   stock?: { id: string; name: string; keepOut: Zone[] };
   /** The best layout of the last run, with the export it was made for (to tell when it is out of date). */
-  result?: { layout: Layout; sheets: number; efficiency?: number; madeFor: string; at: number };
+  result?: { layout: Layout; sheets: number; efficiency?: number; madeFor: string; at: number; names?: string[] };
 }
 
 export function newJob(): Job {

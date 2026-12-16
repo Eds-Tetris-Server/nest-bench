@@ -11,3 +11,5 @@ Jupiter's list for the page's rework. Until then, work goes to the fundamentals:
 - **Isometric previews for mesh parts** (STL, OBJ, 3MF) in the review and the part list, not the view from above.
 - **Sheet labels:** nest-pack's drawing writes "Sheet 1" in a size that fills a small sheet (a 100 mm bed). Draw our
   own labels, or ask nest-pack (through the parity session) to scale them.
+- The nested sheets: draw the parts in their filament's colour and label each sheet with its material (nest-pack's
+  `svg()` colours by part and writes "Sheet N"; `job.result.names` has each sheet's material).
