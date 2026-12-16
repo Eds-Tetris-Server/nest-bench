@@ -433,12 +433,44 @@ export function flatten(tri: Float64Array, layer: string, placed = false): FlatR
   // the outline: the body seen from above (every face that isn't upright, projected, all of them together), as a
   // printer's bed sees it: overhangs count, and holes are only where one can see through. Points on a 0.1 µm grid.
   const Q = 1e4;
-  const tris: Path[] = [];
+  // Every face that isn't upright counts once where it lies seen from above (turned counterclockwise, whichever way
+  // it faces or its corners run), so the outline is where the count isn't 0. An edge two such faces share runs both
+  // ways and cancels, unless they fold over each other there: only what is left goes to Clipper (as loops), not every
+  // triangle. The same outline as all the triangles' union, for a fraction of the work.
+  const count = new Map<number, number>();
+  const dkey = (a: number, b: number) => a * nv + b;
   for (let i = 0; i < T; i++) {
-    if (!area[i] || Math.abs(dot(normal[i], up)) < 1e-9) continue;
+    if (!area[i]) continue;
     const ids = [w.t[3 * i], w.t[3 * i + 1], w.t[3 * i + 2]];
-    if (dot(normal[i], up) < 0) ids.reverse();       // counterclockwise seen from above, so they add up (non-zero)
-    tris.push(ids.map((v) => ({ X: Math.round(fx[v] * Q), Y: Math.round(fy[v] * Q) })));
+    const cr = (fx[ids[1]] - fx[ids[0]]) * (fy[ids[2]] - fy[ids[0]]) - (fy[ids[1]] - fy[ids[0]]) * (fx[ids[2]] - fx[ids[0]]);
+    if (Math.abs(cr) < 1e-12) continue;
+    if (cr < 0) ids.reverse();
+    for (let k = 0; k < 3; k++) {
+      const a = ids[k], b = ids[(k + 1) % 3], back = dkey(b, a), n = count.get(back);
+      if (n) { if (n === 1) count.delete(back); else count.set(back, n - 1); }
+      else count.set(dkey(a, b), (count.get(dkey(a, b)) ?? 0) + 1);
+    }
+  }
+  const next = new Map<number, number[]>();
+  for (const [key, n] of count) {
+    const a = Math.floor(key / nv), b = key % nv;
+    const l = next.get(a) ?? [];
+    for (let k = 0; k < n; k++) l.push(b);
+    next.set(a, l);
+  }
+  const tris: Path[] = [];
+  for (const [start, outs] of next) {
+    while (outs.length) {
+      const loop = [start];
+      let at = outs.pop()!;
+      while (at !== start) {
+        loop.push(at);
+        const l = next.get(at);
+        if (!l?.length) break;                        // (a badly oriented mesh: closed where it stops)
+        at = l.pop()!;
+      }
+      if (loop.length >= 3) tris.push(loop.map((v) => ({ X: Math.round(fx[v] * Q), Y: Math.round(fy[v] * Q) })));
+    }
   }
   const clipper = new ClipperLib.Clipper();
   clipper.AddPaths(tris, ClipperLib.PolyType.ptSubject, true);
