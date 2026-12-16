@@ -151,6 +151,17 @@ try {
   await upload([join(root, "test/fixtures/two-plates.3mf")]);
   assert.equal(await ev(`document.getElementById("sw").value`), "100");
   assert.equal(await ev(`[...document.querySelectorAll("#partrows input[type=checkbox]")].filter((c) => !c.hidden).length`), 0);
+  assert.equal(await ev('document.querySelectorAll(".layers label:has(input:checked) canvas").length'), 3);
+  assert.ok(await ev('document.querySelector(".layers label").getBoundingClientRect().top >= document.querySelector(".layers legend").getBoundingClientRect().bottom'));
+  await shot("selection");
+  await click(".layers label canvas");
+  assert.equal(await text("partsum"), "2 parts, 2 copies to nest.");
+  assert.equal(await ev('document.querySelectorAll(".layers canvas").length'), 3);
+  await click(".layers label input");
+  await ev('const repeated = document.querySelector(".grouping select"); repeated.value = "separate"; repeated.dispatchEvent(new Event("change"))');
+  assert.equal(await text("partsum"), "3 parts, 3 copies to nest.");
+  await ev('repeated.value = "group"; repeated.dispatchEvent(new Event("change"))');
+  assert.equal(await text("partsum"), "2 parts, 3 copies to nest.");
   const head3 = await nest(4);
   assert.match(head3, /^All 3 copies on 1 sheet/, head3);
   const downloads = join(profile, "downloads");

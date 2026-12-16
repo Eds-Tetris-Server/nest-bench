@@ -5,7 +5,7 @@ import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best } from "nest-pack";
 import { loopPieces, piecesPath, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
-import { JOIN, type Kind, layerRole } from "./import/index.ts";
+import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
 const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", sheet: ", the sheet's edge" };
@@ -178,7 +178,8 @@ function sourceCard(s: Source): HTMLElement {
 
   // layers
   const mesh = !!drawing?.bodies;
-  const layers = el("div", { className: "row layers" }, el("span", { textContent: mesh ? "Bodies:" : "Layers:" }));
+  const layers = el("fieldset", { className: "layers" }, el("legend", { textContent: mesh ? "Select parts" : "Select layers" }));
+  const thumbnails = new Map<string, HTMLElement>();
   for (const l of drawing?.layers || []) {
     const box = el("input", { type: "checkbox", checked: (o.layers ?? []).includes(l.name) });
     box.addEventListener("change", () => {
@@ -187,7 +188,36 @@ function sourceCard(s: Source): HTMLElement {
       o.layers = drawing!.layers.map((x) => x.name).filter((n) => set.has(n));
       changed();
     });
-    layers.append(el("label", { className: "check" }, box, ` ${l.name} `, el("span", { className: "small", textContent: `(${mesh ? plural(l.pieces, "triangle") : l.pieces}${l.off ? ", off in the file" : ""}${mesh ? "" : ROLE[layerRole(l.name) ?? ""] ?? ""})` })));
+    const row = el("label", {}, box);
+    if (mesh) {
+      const thumb = el("span", { className: "preview" });
+      thumbnails.set(l.name, thumb);
+      row.append(thumb);
+    }
+    const detail = mesh ? plural(l.pieces, "triangle") :
+      `${plural(l.pieces, "piece")}${l.off ? ", off in the file" : ""}${ROLE[layerRole(l.name) ?? ""] ?? ""}`;
+    row.append(el("span", {}, l.name, el("small", { textContent: detail })));
+    layers.append(row);
+  }
+
+  // Draw all bodies, including unchecked ones, so they can be identified and
+  // selected again. The importer caches each body's orientation per scale.
+  if (drawing?.bodies) {
+    const bodies = drawing.bodies;
+    const showBodies = () => {
+      if (!card.open || layers.dataset.scale === String(o.mmPerUnit)) return;
+      const all = importDrawing(drawing, { ...o, layers: [...thumbnails.keys()] });
+      const shapes = new Map(all.shapes.map((shape) => [shape.layers[0], shape]));
+      for (const body of bodies) {
+        const shape = shapes.get(body.name);
+        thumbnails.get(body.name)!.replaceChildren(shape ? isometric(shape, body) : "—");
+      }
+      layers.dataset.scale = String(o.mmPerUnit);
+    };
+    card.addEventListener("toggle", showBodies);
+    unit.addEventListener("change", showBodies);
+    mmPer.addEventListener("input", showBodies);
+    showBodies();
   }
 
   // joining and closing
@@ -195,23 +225,25 @@ function sourceCard(s: Source): HTMLElement {
   join.addEventListener("input", () => { if (+join.value >= 0 && join.value !== "") { o.join = +join.value; changed(); } });
   const close = el("input", { type: "checkbox", checked: !!o.closeOpen });
   close.addEventListener("change", () => { o.closeOpen = close.checked; changed(); });
-  const merge = el("input", { type: "checkbox", checked: s.merge });
-  merge.addEventListener("change", () => { s.merge = merge.checked; changed(); });
+  const merge = el("select", {}, el("option", { value: "group", textContent: "Group as copies" }),
+    el("option", { value: "separate", textContent: "List separately" }));
+  merge.value = s.merge ? "group" : "separate";
+  merge.addEventListener("change", () => { s.merge = merge.value === "group"; changed(); });
+  const grouping = el("label", { className: "grouping" }, "Repeated parts", merge);
   const repairs = el("div", { className: "row" },
     el("label", {}, "Join ends closer than ", join, " mm"),
     el("label", { className: "check" }, close, " Close open contours with a straight line"),
-    el("label", { className: "check" }, merge, " Count the same part drawn again as a copy"));
+    grouping);
 
   if (mesh) {
-    card.append(units, layers, el("div", { className: "row" }, el("label", { className: "check" }, merge, " Count the same part again as a copy")),
+    card.append(units, layers, grouping,
       el("p", { className: "small", textContent: (drawing!.bodies!.some((b) => b.placed) ? "Each body stays as it lies on the build plate" : "Each body lies on its largest flat face") +
-        "; it is nested by its outline seen from above, and never turned over." }), out, preview);
+        "; it is nested by its outline seen from above, and never turned over." }), out);
   } else card.append(units, layers, repairs, out, preview);
   cards.set(s.id, { out, summary, preview, mmPer, unit });
   return card;
 }
 
-const rendered = new WeakMap<HTMLElement, ReturnType<typeof importOf>>();
 function updateSources() {
   for (const s of job.sources) {
     const c = cards.get(s.id);
@@ -247,18 +279,9 @@ function updateSources() {
     if (left.length) warn.push(`Left out: ${left.join(", ")}.`);
     warn.push(...drawing.problems);
     c.summary.textContent = `${plural(mine.length, "part")}, ${plural(copies, "copy", "copies")}` + (r.open.length || r.crossing || unsure ? " · needs a look" : "");
-    c.out.replaceChildren(el("p", {}, `${plural(r.shapes.length, "closed shape")} → ${plural(mine.length, "part")}, ` +
+    c.out.replaceChildren(el("p", {}, `${plural(r.shapes.length, drawing.bodies ? "selected body" : "closed shape", drawing.bodies ? "selected bodies" : "closed shapes")} → ${plural(mine.length, "part")}, ` +
       `${plural(copies, "copy", "copies")}.`), ...(warn.length ? [el("ul", { className: "warnings" }, ...warn.map((w) => el("li", { textContent: w })))] : []));
-    if (drawing.bodies && r.shapes.length) {
-      const bodies = new Map(drawing.bodies.map((body) => [body.name, body]));
-      if (rendered.get(c.preview) !== r) {
-        c.preview.replaceChildren(...r.shapes.map((shape) => isometric(shape, bodies.get(shape.layers[0])!)));
-        rendered.set(c.preview, r);
-      }
-    } else {
-      rendered.delete(c.preview);
-      c.preview.innerHTML = previewSvg(r);
-    }
+    if (!drawing.bodies) c.preview.innerHTML = previewSvg(r);
   }
 }
 function previewSvg(r: NonNullable<ReturnType<typeof importOf>>): string {
