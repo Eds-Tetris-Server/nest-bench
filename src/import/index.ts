@@ -114,11 +114,11 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
 }
 
 /** Shapes that are the same part as drawn, gathered: each with how many there are. */
-export function gather(list: Shape[]): { shape: Shape; count: number }[] {
-  const out: { shape: Shape; count: number }[] = [];
+export function gather(list: Shape[]): { shape: Shape; count: number; all: Shape[] }[] {
+  const out: { shape: Shape; count: number; all: Shape[] }[] = [];
   for (const s of list) {
     const same = out.find((g) => sameShape(g.shape, s));
-    if (same) same.count++; else out.push({ shape: s, count: 1 });
+    if (same) { same.count++; same.all.push(s); } else out.push({ shape: s, count: 1, all: [s] });
   }
   return out;
 }

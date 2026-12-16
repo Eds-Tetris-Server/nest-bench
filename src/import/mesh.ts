@@ -16,6 +16,9 @@ export interface MeshBody {
   plate?: number;
   /** Already lying as it is made (a 3MF's build plate): its +Z is up and it isn't turned over. */
   placed?: boolean;
+  /** A 3MF's: which build item it is (in the root model's order), and its object. */
+  item?: number;
+  object?: string;
 }
 
 export interface MeshFile { bodies: MeshBody[]; units: Units; problems: string[] }
@@ -166,8 +169,10 @@ export function read3mf(bytes: Uint8Array): MeshFile {
 
   const bodies: MeshBody[] = [];
   const build = root.children.find((e) => local(e.name) === "build");
+  let itemIndex = -1;
   for (const item of build?.children ?? []) {
     if (local(item.name) !== "item") continue;
+    itemIndex++;
     const path = item.attrs["p:path"] ? item.attrs["p:path"].replace(/^\//, "") : rootPath;
     const obj = objectOf(path, item.attrs.objectid);
     if (obj && obj.attrs.type && obj.attrs.type !== "model") continue;      // supports and the like
@@ -175,7 +180,7 @@ export function read3mf(bytes: Uint8Array): MeshFile {
     triangles(path, item.attrs.objectid, matrix3mf(item.attrs.transform), out);
     if (!out.length) continue;
     const name = nameOf.get(item.attrs.objectid) || obj?.attrs.name || `object ${item.attrs.objectid}`;
-    bodies.push({ name, tri: new Float64Array(out), plate: plateOf.get(item.attrs.objectid), placed: true });
+    bodies.push({ name, tri: new Float64Array(out), plate: plateOf.get(item.attrs.objectid), placed: true, item: itemIndex, object: item.attrs.objectid });
   }
   if (!bodies.length) throw new Error("This 3MF has nothing on its build plate.");
   // names told apart
@@ -486,6 +491,17 @@ export function flatten(tri: Float64Array, layer: string, placed = false): FlatR
   // one body is one outline: anything else is a sliver of rounding
   const shape = s.shapes.reduce<Shape | undefined>((b, x) => (!b || x.area > b.area ? x : b), undefined);
   if (!shape) return { error: "has no outline" };
+  // the move from the file (mm) to the part's own frame, as a 3 x 4 matrix (rows x, y, z): up, the turn in the plane,
+  // the box's corner to (0, 0) and the bottom to z = 0. Kept for writing the arranged parts back (a 3MF).
+  const o = to({ x: 0, y: 0 }), ex = to({ x: 1, y: 0 }), ey = to({ x: 0, y: 1 });
+  const a = [ex.x - o.x, ey.x - o.x, ex.y - o.y, ey.y - o.y];
+  const row = (c0: number, c1: number, t0: number): number[] =>
+    [c0 * x[0] + c1 * y[0], c0 * x[1] + c1 * y[1], c0 * x[2] + c1 * y[2], t0];
+  shape.move = [
+    ...row(a[0], a[1], o.x - shape.at.x),
+    ...row(a[2], a[3], o.y - shape.at.y),
+    up[0], up[1], up[2], -z0,
+  ];
   shape.height = Math.round(t * 1000) / 1000;
   shape.up = "fixed";                                 // a print isn't turned over
   return { shape };

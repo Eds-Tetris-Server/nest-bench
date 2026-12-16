@@ -32,6 +32,8 @@ export interface Shape {
   t?: number;
   /** Height, mm (a print's, from a mesh): shown, not nested by. */
   height?: number;
+  /** A mesh body's move from its file (mm) to the part's frame: 3 x 4, rows x, y, z. */
+  move?: number[];
   /** Whether it may be turned over, when the file says (a print may not). */
   up?: "any" | "fixed";
 }
@@ -155,7 +157,7 @@ export function sameShape(a: Shape, b: Shape): boolean {
   return a.holes.length === b.holes.length && near(a.w, b.w, 0.01) && near(a.h, b.h, 0.01) &&
     near(a.area, b.area, 0.01, 1e-5) && near(a.perimeter, b.perimeter, 0.01, 1e-5) &&
     near(a.centre.x, b.centre.x, 0.01) && near(a.centre.y, b.centre.y, 0.01) &&
-    near(a.ixy, b.ixy, 1, 1e-4);
+    near(a.ixy, b.ixy, 1, 1e-4) && near(a.height ?? 0, b.height ?? 0, 0.01);
 }
 
 // ---------------------------------------------------------------- to nest-layout

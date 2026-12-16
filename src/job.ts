@@ -69,6 +69,8 @@ export interface JobPart {
   found: number;
   /** A print's height, mm. */
   height?: number;
+  /** A mesh's parts: the bodies the copies are, in copy order (copy k is members[k]; copies past them are clones). */
+  members?: Shape[];
   edit: PartEdit;
 }
 
@@ -142,14 +144,15 @@ export function jobParts(job: Job): JobPart[] {
     }
     const r = importOf(s);
     if (!r) continue;
-    const groups: { shape: Shape; count: number }[] = s.merge ? gather(r.shapes) : r.shapes.map((shape) => ({ shape, count: 1 }));
+    const groups: { shape: Shape; count: number; all: Shape[] }[] = s.merge ? gather(r.shapes) : r.shapes.map((shape) => ({ shape, count: 1, all: [shape] }));
     const keys = shapeKeys(s, groups.map((g) => g.shape));
-    groups.forEach(({ shape, count }, k) => {
+    groups.forEach(({ shape, count, all }, k) => {
       const key = keys[k], edit = job.edits[key] || {};
       // a mesh's parts are named by their bodies
       const name = groups.length === 1 ? base(s.name) : shape.height !== undefined && shape.layers[0] ? shape.layers[0] : `${base(s.name)} ${k + 1}`;
       out.push({
         key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes, height: shape.height,
+        members: shape.move ? all : undefined,
         part: applyEdit(toPart(shape, { id: name, copies: count, up: "any" }), edit, name, count, job.grain),
       });
     });
