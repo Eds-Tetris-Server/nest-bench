@@ -8,7 +8,29 @@ import type { Material } from "./import/parts.ts";
 export interface Group { key: string; label: string; material?: Material; t?: number; parts: JobPart[]; copies: number }
 
 const round = (t: number) => Math.round(t * 100) / 100;
-const keyOf = (p: JobPart) => `${p.material?.name ?? ""}|${p.part.t !== undefined ? round(p.part.t) : ""}`;
+const key = (material: string | undefined, t: number | undefined) => `${material ?? ""}|${t !== undefined ? round(t) : ""}`;
+const keyOf = (p: JobPart) => key(p.material?.name, p.part.t);
+
+/** What a sheet from the library is for: its material and thickness, as a group's key; "" when it doesn't say (a
+ * sheet saved before they were kept: it goes to the group of most copies). */
+export const stockKey = (s: { material?: string; t?: number }) => (s.material === undefined && s.t === undefined ? "" : key(s.material, s.t));
+
+/** The material and thickness of some parts, when they are all one (for a sheet saved as cut). */
+export function sheetKind(parts: JobPart[]): { material?: string; t?: number } {
+  const keys = new Set(parts.map(keyOf));
+  if (keys.size !== 1 || !parts.length) return {};
+  const p = parts[0];
+  return { ...(p.material?.name ? { material: p.material.name } : {}), ...(p.part.t !== undefined ? { t: round(p.part.t) } : {}) };
+}
+
+/** Which of the groups starts on the job's sheet from the library: the one of its material and thickness (-1: none
+ * here), or for a sheet that doesn't say, the one of most copies. */
+export function stockGroup(job: Job, groups: Group[]): number {
+  if (!job.stock || !groups.length) return -1;
+  const k = stockKey(job.stock);
+  if (k) return groups.findIndex((g) => g.key === k);
+  return groups.reduce((m, g, i) => (g.copies > groups[m].copies ? i : m), 0);
+}
 
 /** The parts by material and thickness, in an order that stays put: by material's name (none first), then thin to
  * thick. (Most copies first made the part list and the sheets jump about whenever a copy count changed.) */
@@ -29,27 +51,29 @@ export function partGroups(parts: JobPart[]): Group[] {
 }
 
 /** The groups to nest apart, in partGroups' order; none when the job isn't split (one group, or switched off): nest it
- * whole. A job on a partly used sheet from the library starts with the group of most copies, which gets that sheet as
- * its first (sheet 1 of the job). */
+ * whole. A job on a partly used sheet from the library starts with the group of that sheet's material and thickness,
+ * so the sheet is sheet 1 of the job. */
 export function nestGroups(job: Job, parts: JobPart[]): Group[] {
   if (job.byMaterial === false) return [];
   const groups = partGroups(parts.filter((p) => p.part.copies > 0));
   if (groups.length < 2) return [];
-  if (job.stock) {
-    const most = groups.reduce((m, g, k) => (g.copies > groups[m].copies ? k : m), 0);
-    groups.unshift(...groups.splice(most, 1));
-  }
+  const k = stockGroup(job, groups);
+  if (k > 0) groups.unshift(...groups.splice(k, 1));
   return groups;
 }
 
-/** A group's export: its parts on the job's sheet; only the first starts on the partly used sheet. */
+/** A group's export: its parts on the job's sheet; only the group of the library sheet's kind starts on it (first, by
+ * nestGroups). */
 export function groupExport(job: Job, g: Group, first: boolean): ExportData {
-  return toExport(first ? job : { ...job, stock: undefined }, g.parts);
+  const k = job.stock ? stockKey(job.stock) : "";
+  return toExport(first && (!k || k === g.key) ? job : { ...job, stock: undefined }, g.parts);
 }
 
-/** The whole job's export as the joined layout is checked against: no sheet limit (each group had its own). */
+/** The whole job's export as the joined layout is checked against: no sheet limit (each group had its own); the
+ * library sheet only when a group starts on it. */
 export function joinedExport(job: Job, parts: JobPart[]): ExportData {
-  const e = toExport(job, parts);
+  const groups = nestGroups(job, parts);
+  const e = toExport(!groups.length || stockGroup(job, groups) === 0 ? job : { ...job, stock: undefined }, parts);
   delete e.settings.maxSheets;
   return e;
 }

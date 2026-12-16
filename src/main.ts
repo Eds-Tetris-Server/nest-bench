@@ -3,7 +3,7 @@
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best, Layout } from "nest-pack";
-import { fileLabel, groupExport, joinedExport, joinLayouts, nestGroups, partGroups, splitLayout } from "./groups.ts";
+import { fileLabel, groupExport, joinedExport, joinLayouts, nestGroups, partGroups, sheetKind, splitLayout, stockGroup, stockKey } from "./groups.ts";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrints, loadTypes, newTypeId, sameAs, saveTypes, typeOf, usedType } from "./defaults.ts";
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
@@ -57,6 +57,8 @@ function changed(what: { sources?: boolean; parts?: boolean } = { parts: true })
   if (what.sources) renderSources(); else updateSources();
   renderParts();
   renderDefaults();
+  // which library sheets fit hangs on the parts' materials and thicknesses
+  if (!$("library").hidden) renderLibrary();
   showResultState();
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(save, 400);
@@ -1005,16 +1007,23 @@ $("cutsave").addEventListener("click", async () => {
   const sheet = cutSheet.value === "last" ? best.sheets - 1 : Number(cutSheet.value);
   const check = checkLayout(data, best.layout);
   const loops = check.placed.filter((p) => p.sheet === sheet).map((p) => p.outline);
-  const before = sheet === 0 && job.stock ? job.stock.keepOut : [];
+  // the library sheet the job started on is sheet 1, when a group (or the whole job) is of its kind
+  const groups = nestGroups(job, parts);
+  const onStock = sheet === 0 && !!job.stock && (!groups.length || stockGroup(job, groups) === 0);
+  const before = onStock ? job.stock!.keepOut : [];
   const u = usedArea(data.settings.sheet, loops, before);
   if (!u) { $("cutsaid").textContent = "Nothing is on that sheet."; return; }
-  const updating = sheet === 0 && job.stock;
-  const old = updating ? (await listSheets()).find((s) => s.id === job.stock!.id) : undefined;
+  const old = onStock ? (await listSheets()).find((s) => s.id === job.stock!.id) : undefined;
+  // what the sheet is: its group's material and thickness (or the parts on it, all one kind)
+  const onIt = new Set(check.placed.filter((p) => p.sheet === sheet).map((p) => p.id));
+  const group = groups.find((g) => g.label === sheetNames[sheet]);
+  const kind = old && stockKey(old) ? { material: old.material, t: old.t } : sheetKind(group ? group.parts : parts.filter((p) => onIt.has(p.part.id)));
   const s: StockSheet = {
     id: old?.id ?? uuid(),
     name: old?.name ?? `${job.name}, sheet ${sheet + 1}`,
     width: data.settings.sheet.width, height: data.settings.sheet.height, margin: data.settings.sheet.margin,
     keepOut: [u.zone], used: u.used, jobs: [...(old?.jobs ?? []), job.name], updated: Date.now(),
+    ...(kind.material !== undefined ? { material: kind.material } : {}), ...(kind.t !== undefined ? { t: kind.t } : {}),
   };
   await saveSheet(s);
   if (u.used > 0.97) $("cutsaid").textContent = `Saved, but ${Math.round(u.used * 100)}% of it is used.`;
@@ -1025,20 +1034,24 @@ $("cutsave").addEventListener("click", async () => {
 async function renderLibrary() {
   let sheets: StockSheet[] = [];
   try { sheets = await listSheets(); } catch { /* (no IndexedDB) */ }
-  // a library sheet fits this job when it is the job's sheet size: the others are greyed out, after the ones that fit
-  const fits = (s: StockSheet) => Math.abs(s.width - job.sheet.width) < 0.5 && Math.abs(s.height - job.sheet.height) < 0.5;
+  // a library sheet fits this job when it is the job's sheet size and, when it says, of a material and thickness the
+  // job has parts of: the others are greyed out, after the ones that fit
+  const kinds = new Set(partGroups(parts.filter((p) => p.part.copies > 0)).map((g) => g.key));
+  const sized = (s: StockSheet) => Math.abs(s.width - job.sheet.width) < 0.5 && Math.abs(s.height - job.sheet.height) < 0.5;
+  const ofKind = (s: StockSheet) => !stockKey(s) || !kinds.size || kinds.has(stockKey(s));
+  const fits = (s: StockSheet) => sized(s) && ofKind(s);
   sheets = [...sheets.filter(fits), ...sheets.filter((s) => !fits(s))];
   const fitting = sheets.filter(fits).length;
-  $("librarycount").textContent = sheets.length ? `(${fitting === sheets.length ? sheets.length : `${fitting} of ${sheets.length} this size`})` : "(empty)";
+  $("librarycount").textContent = sheets.length ? `(${fitting === sheets.length ? sheets.length : `${fitting} of ${sheets.length} for this job`})` : "(empty)";
   $("libitems").replaceChildren(...sheets.map((s) => {
     const pic = el("div");
     pic.innerHTML = sheetSvg(s.width, s.height, s.keepOut);
     const name = el("input", { type: "text", value: s.name, spellcheck: false });
     name.addEventListener("change", async () => { s.name = name.value || s.name; await saveSheet(s); if (job.stock?.id === s.id) { job.stock.name = s.name; showStock(); } });
     const use = el("button", { type: "button", className: "button", textContent: "Start this job on it", disabled: !fits(s),
-      title: fits(s) ? "" : `Not this job's sheet size (${mm(job.sheet.width)} × ${mm(job.sheet.height)} mm)` });
+      title: !sized(s) ? `Not this job's sheet size (${mm(job.sheet.width)} × ${mm(job.sheet.height)} mm)` : !ofKind(s) ? `This job has no parts of ${kindLabel(s)}` : "" });
     use.addEventListener("click", () => {
-      job.stock = { id: s.id, name: s.name, keepOut: s.keepOut };
+      job.stock = { id: s.id, name: s.name, keepOut: s.keepOut, ...(s.material !== undefined ? { material: s.material } : {}), ...(s.t !== undefined ? { t: s.t } : {}) };
       job.sheet = { width: s.width, height: s.height, margin: s.margin };
       renderSheet();
       changed();
@@ -1051,15 +1064,24 @@ async function renderLibrary() {
       renderLibrary();
     });
     return el("div", { className: `libitem${job.stock?.id === s.id ? " current" : ""}${fits(s) ? "" : " unfit"}` }, pic, name,
-      el("p", { className: "small", textContent: `${mm(s.width)} × ${mm(s.height)} mm · ${Math.round((1 - s.used) * 100)}% left · cut for ${s.jobs.join(", ")}` }),
+      el("p", { className: "small", textContent: `${stockKey(s) ? `${kindLabel(s)} · ` : ""}${mm(s.width)} × ${mm(s.height)} mm · ${Math.round((1 - s.used) * 100)}% left · cut for ${s.jobs.join(", ")}` }),
       el("div", { className: "row" }, use, del));
   }));
   showStock();
 }
 
+/** A library sheet's material and thickness, as words. */
+const kindLabel = (s: { material?: string; t?: number }) => [s.material, s.t !== undefined ? `${mm(s.t)} mm` : ""].filter(Boolean).join(", ");
+
 function showStock() {
   $("stock").hidden = !job.stock || $("library").hidden;
-  if (job.stock) $("stocknote").textContent = `Starts on "${job.stock.name}" from the sheet library: its used part is a no-go zone on sheet 1; any more sheets are new.`;
+  if (!job.stock) return;
+  const groups = nestGroups(job, parts);
+  const k = stockGroup(job, groups);
+  $("stocknote").textContent = groups.length && k < 0
+    ? `Set to start on "${job.stock.name}" (${kindLabel(job.stock)}), but no part of the job is of that: it isn't used.`
+    : `Starts on "${job.stock.name}" from the sheet library: its used part is a no-go zone on sheet 1` +
+      (groups.length ? `, the first of the ${groups[k].label} parts' sheets` : "") + "; any more sheets are new.";
 }
 $("stockclear").addEventListener("click", () => { delete job.stock; changed(); renderLibrary(); });
 

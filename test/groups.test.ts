@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { strFromU8, unzipSync } from "fflate";
 import { checkLayout, parseExport, type Layout } from "nest-pack";
 import { newJob, sourceFrom, jobParts, toExport, type JobPart } from "../src/job.ts";
-import { groupExport, joinedExport, joinLayouts, nestGroups, splitLayout } from "../src/groups.ts";
+import { groupExport, joinedExport, joinLayouts, nestGroups, sheetKind, splitLayout, stockGroup } from "../src/groups.ts";
 import { bedOf, write3mf } from "../src/export/threemf.ts";
 import { drawingOf } from "../src/job.ts";
 import { project } from "./helpers.ts";
@@ -64,8 +64,38 @@ test("groups keep their order: by material, then thin to thick, whatever the cop
   assert.deepEqual(order(), ["3.18 mm", "6.35 mm", "12 mm", "PC, 3.18 mm"]);
   parts[1].part.copies = 50;
   assert.deepEqual(order(), ["3.18 mm", "6.35 mm", "12 mm", "PC, 3.18 mm"]);
+  // a library sheet that doesn't say what it is (saved before that was kept): the group of most copies starts on it
   job.stock = { id: "s", name: "offcut", keepOut: [] };
   assert.deepEqual(order(), ["3.18 mm", "6.35 mm", "12 mm", "PC, 3.18 mm"]);
   parts[2].part.copies = 99;
   assert.deepEqual(order(), ["12 mm", "3.18 mm", "6.35 mm", "PC, 3.18 mm"]);
+});
+
+test("a sheet from the library goes to the parts of its material and thickness, and only to them", () => {
+  const job = newJob();
+  const part = (id: string, t: number, copies: number, material?: string) =>
+    ({ key: id, part: { id, w: 10, h: 10, t, copies, outline: [[0, 0], [10, 0], [10, 10], [0, 10]], holes: [] }, ...(material ? { material: { name: material } } : {}) }) as unknown as JobPart;
+  const parts = [part("a", 6.35, 5), part("b", 3.175, 50), part("d", 3.175, 2, "PC")];
+  const zone = { outline: [[0, 0], [5, 0], [5, 5], [0, 5]] };
+  job.stock = { id: "s", name: "offcut", keepOut: [zone] as never, t: 6.35 };
+  const groups = nestGroups(job, parts);
+  assert.deepEqual(groups.map((g) => g.label), ["6.35 mm", "3.18 mm", "PC, 3.18 mm"]);
+  assert.equal(stockGroup(job, groups), 0);
+  assert.equal(groupExport(job, groups[0], true).settings.keepOut?.length, 1);
+  assert.equal(groupExport(job, groups[1], false).settings.keepOut, undefined);
+  assert.equal(joinedExport(job, parts).settings.keepOut?.length, 1);
+  // PC 3.175: the PC group, not the bare 3.175 one
+  job.stock = { ...job.stock, material: "PC", t: 3.175 };
+  assert.deepEqual(nestGroups(job, parts).map((g) => g.label), ["PC, 3.18 mm", "3.18 mm", "6.35 mm"]);
+  // a kind the job has no parts of: no group starts on it, and the joined check has no zone
+  job.stock = { ...job.stock, material: undefined, t: 12 };
+  const none = nestGroups(job, parts);
+  assert.deepEqual(none.map((g) => g.label), ["3.18 mm", "6.35 mm", "PC, 3.18 mm"]);
+  assert.equal(stockGroup(job, none), -1);
+  assert.equal(groupExport(job, none[0], true).settings.keepOut, undefined);
+  assert.equal(joinedExport(job, parts).settings.keepOut, undefined);
+  // what a sheet saved as cut says it is: its parts' kind, when they are one
+  assert.deepEqual(sheetKind([parts[0]]), { t: 6.35 });
+  assert.deepEqual(sheetKind([parts[2]]), { material: "PC", t: 3.18 });
+  assert.deepEqual(sheetKind([parts[0], parts[1]]), {});
 });

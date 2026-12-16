@@ -54,7 +54,7 @@ export interface Job {
   /** No-go zones of the job's own (from a nest-layout export opened into it), as it gave them. */
   keepOut?: Zone[];
   /** A sheet from the library to start on: its used area is a no-go zone on the first sheet. */
-  stock?: { id: string; name: string; keepOut: Zone[] };
+  stock?: { id: string; name: string; keepOut: Zone[]; material?: string; t?: number };
   /** The best layout of the last run, with the export it was made for (to tell when it is out of date). */
   result?: { layout: Layout; sheets: number; efficiency?: number; madeFor: string; at: number; names?: string[] };
 }

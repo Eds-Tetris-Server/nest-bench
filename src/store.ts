@@ -23,6 +23,10 @@ export interface StockSheet {
   /** The jobs cut from it, newest last. */
   jobs: string[];
   updated: number;
+  /** What it is (from the parts cut on it): only a job's parts of this material and thickness start on it. Sheets
+   * saved before this was kept have neither. */
+  material?: string;
+  t?: number;
 }
 
 let opened: Promise<IDBDatabase> | null = null;
