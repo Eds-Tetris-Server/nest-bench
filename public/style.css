@@ -255,6 +255,10 @@ nav { display: none; }
 .partlist .fold::before { content: "▾"; color: var(--soft); width: 1em; flex: none; }
 .partlist .folded .fold::before { content: "▸"; }
 .partlist .fold .small { font-weight: 400; }
+.partlist .groupkind { display: flex; flex-wrap: wrap; gap: .3rem .8rem; margin: .3rem 0 0 1.35rem; font-weight: 400; }
+.partlist .groupkind input, .partlist .matrow input { width: 8.5rem; padding: .15rem .35rem; font: inherit; }
+.partlist .groupkind input:disabled { opacity: .7; }
+.partlist .matrow { display: block; margin-top: .2rem; }
 .ascut[hidden], #library[hidden] { display: none; }
 .typelib { margin-top: .7rem; }
 .storenote { margin: 0 1rem .6rem; }

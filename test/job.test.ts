@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { importOf, jobParts, newJob, settingsFrom, sourceFrom, toExport } from "../src/job.ts";
 import { circle, dxf, lwpoly } from "./helpers.ts";
+import { readFileSync } from "node:fs";
+const fixture = (name: string) => new URL(`./fixtures/${name}`, import.meta.url);
 
 function twoLayerJob() {
   const job = newJob();
@@ -82,4 +84,36 @@ test("an imported top can be cleared or restored without changing rotation", () 
   assert.equal(toExport(job).parts[0].up, "fixed");
   delete job.edits[key].topAssigned;
   assert.equal(jobParts(job)[0].topAssigned, true);
+});
+
+test("a part's material: the list's, else the file's, else its name's; its thickness the list's unless it is its shape's", async () => {
+  const { guessMaterial, parseThickness, showThickness } = await import("../src/materials.ts");
+  assert.equal(guessMaterial("Plate, Alu, Gearbox"), "Aluminium");
+  assert.equal(guessMaterial("Plate, SRPP, EE Hand"), "SRPP");
+  assert.equal(guessMaterial("Plate, Plastic, Top Hardstop"), "Plastic");
+  assert.equal(guessMaterial("PC cover"), "Polycarbonate");
+  assert.equal(guessMaterial("PCB holder"), undefined);
+  assert.equal(guessMaterial("bracket 2"), undefined);
+  assert.equal(parseThickness('1/4"'), 6.35);
+  assert.equal(parseThickness("0.25 in"), 6.35);
+  assert.equal(parseThickness("3"), 3);
+  assert.equal(parseThickness("6.35 mm"), 6.35);
+  assert.equal(parseThickness("1 1/2\""), 38.1);
+  assert.equal(parseThickness("thick"), undefined);
+  assert.equal(showThickness(9.525), '3/8"');
+  assert.equal(showThickness(3), "3 mm");
+
+  const job = newJob();
+  job.sources.push(sourceFrom("Plate, Alu, bracket.svg", readFileSync(fixture("brackets.svg"), "utf8")));
+  let [p] = jobParts(job);
+  assert.equal(p.material?.name, "Aluminium");
+  assert.equal((p.part as { material?: string }).material, "Aluminium");
+  job.edits[p.key] = { material: "Plastic", t: 9.525 };
+  [p] = jobParts(job);
+  assert.equal(p.material?.name, "Plastic");
+  assert.equal(p.part.t, 9.525);
+  job.edits[p.key] = { material: "" };
+  [p] = jobParts(job);
+  assert.equal(p.material, undefined);
+  assert.equal(p.part.t, undefined);
 });

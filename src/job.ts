@@ -1,6 +1,7 @@
 // A job: the files it was made from (kept whole, with the choices made in their review), what was changed on each part
 // afterwards, and the sheet. The nest-layout export (the JSON nest-pack runs) is made from it; everything that changes
 // the layout is in that export.
+import { guessMaterial } from "./materials.ts";
 import { uuid } from "./uuid.ts";
 import type { ExportData, Layout, Part, Zone } from "nest-pack";
 import { loopPieces } from "./draw.ts";
@@ -18,7 +19,13 @@ export interface Stock { id: string; name: string; keepOut: Zone[]; material?: s
 /** The job's sheets from the library (an older job's one sheet too). */
 export const stocksOf = (job: Job): Stock[] => job.stocks ?? (job.stock ? [job.stock] : []);
 
-export interface PartEdit { name?: string; copies?: number; flip?: boolean; topAssigned?: boolean; turn?: Turn; removed?: boolean }
+export interface PartEdit {
+  name?: string; copies?: number; flip?: boolean; topAssigned?: boolean; turn?: Turn; removed?: boolean;
+  /** What it is made of, set in the part list ("": none); a print's is its filament and isn't set here. */
+  material?: string;
+  /** Its thickness in mm, set in the part list (not a STEP plate's or a print's: theirs is their shape's). */
+  t?: number;
+}
 
 export interface Source {
   id: string;
@@ -170,6 +177,7 @@ export function jobParts(job: Job): JobPart[] {
           ...(typeof m.material === "string" ? { material: { name: m.material, ...(typeof m.colour === "string" ? { colour: m.colour } : {}) } } : {}),
           part: applyEdit({ ...p }, edit, p.id, p.copies, job.grain, edit.topAssigned),
         });
+        setKind(out[out.length - 1], p.id, false, true);
       });
       continue;
     }
@@ -190,6 +198,7 @@ export function jobParts(job: Job): JobPart[] {
         key, source: s, found: count, edit, outline: shape.outline, holes: shape.holes, height: shape.height,
         members: print || s.kind === "step" ? all : undefined, topAssigned, material: shape.material, part,
       });
+      setKind(out[out.length - 1], name, print, s.kind !== "step");
     });
   }
   // ids must differ: a second "plate" becomes "plate (2)"
@@ -202,6 +211,23 @@ export function jobParts(job: Job): JobPart[] {
   }
   return out;
 }
+
+/** A part's material and thickness: a print's are its own (filament, height); otherwise the part list's, else the
+ * file's material, else what its name says (STEP files carry none: "Plate, Alu, Gearbox"); its thickness is set only
+ * when it isn't the plate's own (a STEP's). The export's part carries them, so groups, files and checks agree. */
+function setKind(p: JobPart, name: string, print: boolean, thicknessFree: boolean): void {
+  if (print) return;
+  const m = p.edit.material !== undefined ? p.edit.material : p.material?.name ?? guessMaterial(name);
+  if (!m) delete p.material;
+  else if (m !== p.material?.name) p.material = { name: m };
+  const out = p.part as PartWithMaterial;
+  if (p.material) out.material = p.material.name; else delete out.material;
+  if (!p.material?.colour) delete out.colour;
+  if (thicknessFree && p.edit.t !== undefined) p.part.t = p.edit.t;
+}
+
+/** Whether a part's thickness is its shape's (a STEP plate's, a print's height), not set in the part list. */
+export const ownThickness = (p: JobPart) => p.source.kind === "step" || p.height !== undefined;
 
 /**
  * Each shape's key for its edits: what it is (size, area, holes, in the file's own units, so changing the units keeps

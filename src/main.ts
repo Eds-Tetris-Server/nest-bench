@@ -3,7 +3,8 @@
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best, Layout } from "nest-pack";
-import { fileLabel, groupExport, groupStocks, joinedExport, joinLayouts, nestGroups, partGroups, sheetKind, splitLayout, stockKey, stockOn } from "./groups.ts";
+import { COMMON_MATERIALS, COMMON_THICKNESSES, parseThickness, showThickness } from "./materials.ts";
+import { type Group, fileLabel, groupExport, groupStocks, joinedExport, joinLayouts, nestGroups, partGroups, sheetKind, splitLayout, stockFits, stockKey, stockOn } from "./groups.ts";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrints, loadTypes, newTypeId, sameAs, saveTypes, typeOf, usedType } from "./defaults.ts";
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
@@ -16,7 +17,7 @@ import { type Plate, type StepWrite, isStep, placeMatrix, readStep, stepLoaded, 
 
 /** What a layer's name makes of its contours, said beside it. */
 const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", sheet: ", the sheet's edge" };
-import { type Job, type JobPart, type Source, type Turn, drawingOf, fromBase64, importOf, jobParts, newJob, settingsFrom, sourceFrom, stocksOf, toExport } from "./job.ts";
+import { type Job, type JobPart, type PartEdit, type Source, type Turn, drawingOf, fromBase64, importOf, jobParts, newJob, ownThickness, settingsFrom, sourceFrom, stocksOf, toExport } from "./job.ts";
 import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
 import { type StockSheet, storeEvents, backup, deleteJob, deleteSheet, keepStorage, listJobs, listSheets, loadJob, restoreBackup, saveJob, saveSheet } from "./store.ts";
@@ -40,6 +41,8 @@ function freshJob(): Job {
 let job: Job = freshJob();
 let parts: JobPart[] = [];
 /** Parts nest-pack said fit on no sheet, in the last nest (besides those found before it: fits.ts). */
+/** The library's sheets, as last listed (their materials and thicknesses are offered in the part list). */
+let librarySheets: StockSheet[] = [];
 let nestTooBig = new Set<string>();
 
 const workspace = document.querySelector("main")!;
@@ -422,6 +425,46 @@ function tooBigNow(p: JobPart, settings: ExportData["settings"]): boolean {
   return nestTooBig.has(p.part.id) || surelyTooBig(p.part, settings);
 }
 
+/** The material and thickness choices: the job's own, the library's, then the usual. */
+function fillKindLists(groups: Group[]) {
+  const mats = new Set<string>(), ts = new Set<string>();
+  for (const g of groups) { if (g.material) mats.add(g.material.name); if (g.t !== undefined) ts.add(showThickness(g.t)); }
+  for (const s of librarySheets) { if (s.material) mats.add(s.material); if (s.t !== undefined) ts.add(showThickness(s.t)); }
+  for (const m of COMMON_MATERIALS) mats.add(m);
+  for (const t of COMMON_THICKNESSES) ts.add(t);
+  $("matlist").replaceChildren(...[...mats].map((v) => el("option", { value: v })));
+  $("tlist").replaceChildren(...[...ts].map((v) => el("option", { value: v })));
+}
+
+/** A group's material and thickness, set for all its parts at once (to one another group has: they join it). A
+ * print's are its own; so is a STEP plate's thickness. */
+function groupKind(g: Group): HTMLElement {
+  const free = g.parts.filter((p) => !(p.members && p.source.kind !== "step"));
+  const box = el("div", { className: "groupkind small" });
+  const setAll = (f: (e: PartEdit, p: JobPart) => void, who = free) => {
+    for (const p of who) f(job.edits[p.key] ??= {}, p);
+    changed();
+  };
+  if (free.length) {
+    const mat = el("input", { type: "text", value: g.material?.name ?? "", placeholder: "none", className: "mat", spellcheck: false });
+    mat.setAttribute("list", "matlist");
+    mat.addEventListener("change", () => setAll((e) => { e.material = mat.value.trim(); }));
+    box.append(el("label", {}, "Material ", mat));
+    const own = free.some(ownThickness);
+    const t = el("input", { type: "text", value: g.t !== undefined ? showThickness(g.t) : "", placeholder: "not set", className: "thick", spellcheck: false, disabled: own,
+      title: own ? "The STEP plates' own thickness" : "In mm, or inches: 1/4\" or 0.25 in" });
+    t.setAttribute("list", "tlist");
+    t.addEventListener("change", () => {
+      const v = t.value.trim() ? parseThickness(t.value) : undefined;
+      if (t.value.trim() && v === undefined) { t.setCustomValidity("A thickness in mm, or inches: 6.35, 1/4\", 0.25 in"); t.reportValidity(); return; }
+      t.setCustomValidity("");
+      setAll((e) => { if (v === undefined) delete e.t; else e.t = v; }, free.filter((p) => !ownThickness(p)));
+    });
+    box.append(el("label", {}, "Thickness ", t));
+  }
+  return box;
+}
+
 function renderParts() {
   const next = new Map<number[], MeshRow>();
   const settings = toExport(job, []).settings;
@@ -464,14 +507,19 @@ function renderParts() {
     else thumb.innerHTML = thumbnail(p.outline, p.holes, p.part.w, p.part.h, 56, p.material?.colour);
     name.setAttribute("aria-label", "Part name");
     const from = el("div", { className: "small", textContent: p.source.name });
-    if (p.material) {
+    // what it is made of: set here (a part of its own kind is a group of its own); a print's is its filament
+    const matField = print ? null : el("input", { type: "text", value: p.material?.name ?? "", placeholder: "none", className: "mat", spellcheck: false });
+    matField?.setAttribute("list", "matlist");
+    matField?.setAttribute("aria-label", "Material");
+    matField?.addEventListener("change", () => { e.material = matField.value.trim(); edit(); });
+    if (p.material && print) {
       const sw = el("span", { className: "swatch" + (p.material.colour ? "" : " mixed"), title: p.material.colour ?? "several filaments" });
       if (p.material.colour) sw.style.setProperty("--swatch", p.material.colour);
       from.replaceChildren(sw, ` ${p.material.name}${p.material.kind && !p.material.name.includes(p.material.kind) ? ` (${p.material.kind})` : ""} · ${p.source.name}`);
     }
     // too big for the sheet: said on the row, in red, so it isn't found only after a nest
     if (big.has(p)) from.after(el("div", { className: "toobignote", textContent: `Too big for ${sheetWords} at any angle it may take: it won't be nested.` }));
-    const tr = el("tr", { className: [e.removed ? "removed" : "", big.has(p) ? "toobig" : ""].filter(Boolean).join(" ") }, thumb, el("td", {}, name, from),
+    const tr = el("tr", { className: [e.removed ? "removed" : "", big.has(p) ? "toobig" : ""].filter(Boolean).join(" ") }, thumb, el("td", {}, name, from, ...(matField ? [el("label", { className: "small matrow" }, "Material ", matField)] : [])),
       el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, el("label", {}, "Copies ", copies)),
       el("td", { hidden: flip.hidden, className: "faces" },
         el("label", { className: "check", title: "Keep the face shown in the preview on top", hidden: top.hidden }, top, "This side up"),
@@ -491,7 +539,8 @@ function renderParts() {
   const groups = partGroups(parts);
   let ordered: HTMLTableRowElement[] = rows;
   for (const r of rows) r.hidden = false;
-  if (groups.length > 1) {
+  fillKindLists(groups);
+  if (groups.length) {
     const rowOf = new Map(parts.map((p, i) => [p, rows[i]]));
     ordered = groups.flatMap((g) => {
       const folded = foldedGroups.has(g.key);
@@ -506,7 +555,7 @@ function renderParts() {
       const bigHere = g.parts.filter((p) => big.has(p) && p.part.copies > 0).length;
       toggle.append(...head.childNodes, g.label, el("span", { className: "small" }, ` · ${plural(g.parts.length, "part")}, ${plural(g.copies, "copy", "copies")}`),
         ...(bigHere ? [el("span", { className: "toobigcount" }, ` · ${bigHere} too big`)] : []));
-      head.append(toggle);
+      head.append(toggle, groupKind(g));
       const members = g.parts.map((p) => rowOf.get(p)!);
       for (const r of members) r.hidden = folded;
       return [el("tr", { className: "grouphead" + (folded ? " folded" : "") }, head), ...members];
@@ -1099,11 +1148,12 @@ $("cutsave").addEventListener("click", async () => {
 async function renderLibrary() {
   let sheets: StockSheet[] = [];
   try { sheets = await listSheets(); } catch { /* (no IndexedDB) */ }
+  librarySheets = sheets;
   // a library sheet fits this job when it is the job's sheet size and, when it says, of a material and thickness the
   // job has parts of: the others are greyed out, after the ones that fit
-  const kinds = new Set(partGroups(parts.filter((p) => p.part.copies > 0)).map((g) => g.key));
+  const kinds = partGroups(parts.filter((p) => p.part.copies > 0));
   const sized = (s: StockSheet) => Math.abs(s.width - job.sheet.width) < 0.5 && Math.abs(s.height - job.sheet.height) < 0.5;
-  const ofKind = (s: StockSheet) => !stockKey(s) || !kinds.size || kinds.has(stockKey(s));
+  const ofKind = (s: StockSheet) => !stockKey(s) || !kinds.length || kinds.some((g) => stockFits(s, g));
   const fits = (s: StockSheet) => sized(s) && ofKind(s);
   sheets = [...sheets.filter(fits), ...sheets.filter((s) => !fits(s))];
   const fitting = sheets.filter(fits).length;

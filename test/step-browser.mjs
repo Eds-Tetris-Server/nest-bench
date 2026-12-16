@@ -74,7 +74,19 @@ try {
   // a STEP plate: Allow flip (its own side up, not "This side up"), and Rotation
   assert.equal(await ev(`[...document.querySelectorAll("#partrows input.flip")].filter((c) => c.offsetParent).length`), 2);
   assert.equal(await ev(`[...document.querySelectorAll("#partrows input.top")].filter((c) => c.offsetParent).length`), 0);
-  assert.match(await ev(`document.querySelector("#partrows tr").textContent`), /Rotation/);
+  assert.match(await ev(`document.querySelector("#partrows tr:not(.grouphead)").textContent`), /Rotation/);
+  // a group's thickness is the plates' own; a part set to another material is a group of its own, and back
+  assert.equal(await ev(`document.querySelector("#partrows .groupkind input.thick").disabled`), true);
+  const heads = () => ev(`[...document.querySelectorAll("#partrows tr.grouphead .fold")].map((b) => b.firstChild.textContent ?? "").join(" | ")`);
+  assert.equal(await ev(`document.querySelectorAll("#partrows tr.grouphead").length`), 1);
+  const setMat = (row, v) => ev(`(() => { const i = [...document.querySelectorAll("#partrows tr:not(.grouphead)")].find((r) => r.querySelector(".name").value === "${row}").querySelector("input.mat"); i.value = "${v}"; i.dispatchEvent(new Event("change")); })()`);
+  await setMat("strip", "Plastic");
+  await sleep(300);
+  assert.equal(await ev(`document.querySelectorAll("#partrows tr.grouphead").length`), 2, await heads());
+  assert.match(await ev(`document.querySelector("#partrows").textContent`), /Plastic, 6 mm/);
+  await setMat("strip", "");
+  await sleep(300);
+  assert.equal(await ev(`document.querySelectorAll("#partrows tr.grouphead").length`), 1);
   assert.ok(requested.some((r) => /^\/occt\/nest-step\.wasm\?v=[0-9a-f]{12}$/.test(r)), `the module's version: ${requested.join(" ")}`);
   await ev('document.querySelector("#nestgo").click()');
   await sleep(4000);

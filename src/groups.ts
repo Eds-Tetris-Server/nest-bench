@@ -15,6 +15,11 @@ const keyOf = (p: JobPart) => key(p.material?.name, p.part.t);
  * sheet saved before they were kept: it goes to the group of most copies). */
 export const stockKey = (s: { material?: string; t?: number }) => (s.material === undefined && s.t === undefined ? "" : key(s.material, s.t));
 
+/** Whether a library sheet is for a group: of its material and thickness, where the sheet says them (one saved before
+ * materials were set says only its thickness). */
+export const stockFits = (s: { material?: string; t?: number }, g: { material?: { name: string }; t?: number }) =>
+  (s.material === undefined || s.material === g.material?.name) && (s.t === undefined || round(s.t) === g.t);
+
 /** The material and thickness of some parts, when they are all one (for a sheet saved as cut). */
 export function sheetKind(parts: JobPart[]): { material?: string; t?: number } {
   const keys = new Set(parts.map(keyOf));
@@ -30,8 +35,7 @@ export function groupStocks(job: Job, groups: Group[]): Stock[][] {
   if (!groups.length) return out;
   const most = groups.reduce((m, g, i) => (g.copies > groups[m].copies ? i : m), 0);
   for (const st of stocksOf(job)) {
-    const k = stockKey(st);
-    const i = k ? groups.findIndex((g) => g.key === k) : most;
+    const i = stockKey(st) ? groups.findIndex((g) => stockFits(st, g)) : most;
     if (i >= 0) out[i].push(st);
   }
   return out;

@@ -11,11 +11,15 @@ On the web: https://itsjupiter21.github.io/nest-bench/
 - **Parts:** drop or open files (a zip of them too). Each file gets a review: its preview, layers, units, joins and
   repairs (a STEP: its bodies). The same part drawn several times counts as copies of one part. In the part list: copies,
   which face up and whether it may be turned over, its rotation, or leave it out; parts too big for the sheet are
-  marked red.
+  marked red. Parts are grouped by material and thickness: each group's heading sets them for all its parts, and a
+  part's own Material field moves it to another group. A part's material is the file's (a 3MF's filament), else what
+  its name says ("Plate, Alu, Gearbox": Aluminium; STEP files from Onshape carry no material); a STEP plate's
+  thickness is its own.
 - **Job types:** Laser cut, CNC, Printed, and your own. Each keeps the defaults for what the files don't say (sheet,
   margin, gap...). A job's type is guessed from its first file; a slicer 3MF's bed sets the sheet.
 - **Sheet:** size, margin, gap, parts in holes, and each material and thickness on its own sheets (a 3MF's filaments,
-  a STEP's plate thicknesses). The sheet library keeps sheets saved "as cut", and a job can start on one of them.
+  a STEP's plate thicknesses). The sheet library keeps sheets saved "as cut", and a job can start on any of them (each
+  with the parts of its material and thickness).
 - **Layout:** Nest runs until you press Stop, trying better layouts as it goes. Out of it: DXF, STEP (an assembly of
   the plates on their sheets), 3MF plates (back into the 3MF it came from), the job JSON and the layout JSON.
 - **Saved jobs:** kept in the browser (IndexedDB), with a backup file of all jobs (a zip) to download and open again.

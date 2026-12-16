@@ -96,6 +96,14 @@ test("sheets from the library: each to the parts of its material and thickness, 
   delete job.stocks;
   job.stock = { id: "old", name: "old", keepOut: [zone] };
   assert.deepEqual(groupStocks(job, nestGroups(job, parts)).map((l) => l.map((x) => x.id)), [["old"], [], []]);
+  // a sheet saved before materials were set says only its thickness: it fits a group of any material of that
+  delete job.stock;
+  job.stocks = [st("thin-only", { t: 3.175 })];
+  parts[1].material = { name: "Aluminium" };
+  const alu = nestGroups(job, parts);
+  assert.deepEqual(alu.map((g) => g.label), ["6.35 mm", "Aluminium, 3.18 mm", "PC, 3.18 mm"]);
+  assert.deepEqual(groupStocks(job, alu).map((l) => l.map((x) => x.id)), [[], ["thin-only"], []]);
+  delete parts[1].material;
   // what a sheet saved as cut says it is: its parts' kind, when they are one
   assert.deepEqual(sheetKind([parts[0]]), { t: 6.35 });
   assert.deepEqual(sheetKind([parts[2]]), { material: "PC", t: 3.18 });
