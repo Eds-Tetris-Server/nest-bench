@@ -54,12 +54,12 @@ export function subStep(sj: StepWrite, sheets: number[], gap = 100): StepWrite {
 /** The nest as DXF files: each with its name's label ("" for the whole job) and text. data: the export the layout was
  * checked against (the joined one, for a job split by group); names: each sheet's group label. A group's file is its
  * own job and layout, as nest-pack ran it (its sheets from 0, the library sheet only its own). */
-export function dxfFiles(split: FileSplit, job: Job, parts: JobPart[], data: ExportData, layout: Layout, sheets: number, names: string[]): { label: string; sheets: number; text: string }[] {
+export function dxfFiles(split: FileSplit, job: Job, parts: JobPart[], data: ExportData, layout: Layout, sheets: number, names: string[], cutPaths = true): { label: string; sheets: number; text: string }[] {
   const sets = sheetSets(split, sheets, names);
   const groups = nestGroups(job, parts);
   const own = split === "group" && groups.length && names.length ? splitLayout(job, groups, layout, names) : null;
-  // (with a kerf, the cut paths: the parts come out true)
-  const kerf = job.kerf ?? 0;
+  // (with a kerf, the cut paths, so the parts come out true; without them, the parts' own lines, for CAM)
+  const kerf = cutPaths ? job.kerf ?? 0 : 0;
   return sets.map((set) => {
     if (split === "sheet") return { label: set.label, sheets: 1, text: toDxf(data, layout, { sheet: set.sheets[0], kerf }) };
     if (own) {

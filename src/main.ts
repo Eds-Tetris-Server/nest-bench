@@ -650,7 +650,10 @@ function renderSheet() {
   showKerf();
 }
 /** A kerf wider than the gap: the cut paths of neighbours would overlap. */
-const showKerf = () => { $("kerfwide").hidden = typeOf(job).prints || !((job.kerf ?? 0) > job.distance); };
+const showKerf = () => {
+  $("kerfwide").hidden = typeOf(job).prints || !((job.kerf ?? 0) > job.distance);
+  $("nestcutl").hidden = !((job.kerf ?? 0) > 0);
+};
 for (const [id, k] of Object.entries(sheetInputs)) {
   $<HTMLInputElement>(id).addEventListener("input", (e) => {
     const v = +(e.target as HTMLInputElement).value;
@@ -844,6 +847,7 @@ function showBest() {
   for (const id of ["nestdxf", "nestlayout"]) $<HTMLButtonElement>(id).disabled = !!check.problems.length;
   $("nest3mf").hidden = typeof printJob() === "string";
   $("neststep").hidden = $("neststockl").hidden = typeof stepJob() === "string";
+  $("nestcutl").hidden = !((job.kerf ?? 0) > 0);
   $<HTMLButtonElement>("neststep").disabled = !!check.problems.length;
   $<HTMLButtonElement>("nest3mf").disabled = !!check.problems.length;
   const selected = cutSheet.value;
@@ -989,16 +993,25 @@ function downloadFiles(files: { name: string; bytes: Uint8Array | string }[], ty
 $("nestdxf").addEventListener("click", () => {
   if (!data || !best) return;
   try {
-    const files = dxfFiles(fileSplit(), job, parts, data, best.layout, best.sheets, sheetNames)
+    const paths = cutPaths();
+    const files = dxfFiles(fileSplit(), job, parts, data, best.layout, best.sheets, sheetNames, paths)
       .map((f) => ({ name: `${splitName(fileBase(), f.label)} ${plural(f.sheets, "sheet")}.dxf`, bytes: f.text }));
     downloadFiles(files, "application/dxf", `${fileBase()} ${plural(files.length, "DXF", "DXFs")}.zip`);
-    $("nestsaid").textContent = `${files.length > 1 ? `${files.length} DXFs saved (a zip)` : "DXF saved"}, in mm: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first), the sheets' edges on SHEET.`;
+    const what = paths ? `the cut paths of a ${shownMm(job.kerf!)} kerf` : "the parts' lines";
+    const common = data.settings.commonLine ? ", shared cuts on COMMON" : "";
+    $("nestsaid").textContent = `${files.length > 1 ? `${files.length} DXFs saved (a zip)` : "DXF saved"}, in mm, ${what}: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first)${common}, the sheets' edges on SHEET.`;
   } catch (e) { $("nestsaid").textContent = (e as Error).message; }
 });
 /**
  * The nested job as a STEP assembly, when a part comes from a STEP: each sheet its stock and its parts placed as the
  * layout says (a STEP's plate as its own solid, a drawn part stood up to the plates' thickness), else why not.
  */
+/** Whether the DXF has the kerf's cut paths (kept in this browser; only with a kerf). */
+const CUT_KEY = "nest-bench dxf cut paths";
+const cutPaths = () => (job.kerf ?? 0) > 0 && $<HTMLInputElement>("nestcut").checked;
+$<HTMLInputElement>("nestcut").checked = localStorage.getItem(CUT_KEY) !== "no";
+$<HTMLInputElement>("nestcut").addEventListener("change", () => localStorage.setItem(CUT_KEY, $<HTMLInputElement>("nestcut").checked ? "yes" : "no"));
+const shownMm = (v: number) => `${Math.round(v * 1000) / 1000} mm`;
 /** Whether the STEP has each sheet's stock (kept in this browser). */
 const STOCK_KEY = "nest-bench step stock";
 const withStock = () => $<HTMLInputElement>("neststock").checked;

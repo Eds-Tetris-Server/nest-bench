@@ -301,6 +301,14 @@ try {
   log(`common line: ${sharedDrawn} drawn; ${sharedSaid}`);
   assert.match(sharedSaid, /Shared cuts: \d+% less cutting/);
   assert.ok(sharedDrawn > 0);
+  // its DXF: the kerf's cut paths and the shared cuts; or the parts' lines
+  assert.equal(await ev(`document.getElementById("nestcutl").hidden`), false);
+  await click("#nestdxf");
+  assert.match(await text("nestsaid"), /^DXF saved, in mm, the cut paths of a 0\.2 mm kerf: .*shared cuts on COMMON/);
+  await click("#nestcut");
+  await click("#nestdxf");
+  assert.match(await text("nestsaid"), /^DXF saved, in mm, the parts' lines: .*shared cuts on COMMON/);
+  await click("#nestcut");
   assert.equal(await ev(`document.getElementById("demos").hidden`), true);
   await click("#jobnew");
   await sleep(300);

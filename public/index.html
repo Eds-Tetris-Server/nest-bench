@@ -134,6 +134,7 @@
             <label class="small" title="How the DXF and the STEP are cut into files (several come in one zip)">Files <select id="nestfiles"><option value="job">One per job</option><option value="group">One per group</option><option value="sheet">One per sheet</option></select></label>
             <button type="button" class="button" id="nest3mf" hidden>3MF plates</button>
             <button type="button" class="button" id="nestdxf">DXF</button>
+            <label class="check small" id="nestcutl" hidden title="The kerf's cut paths, so a laser's parts come out true. Off: the parts' own lines, for CAM that offsets the tool itself"><input type="checkbox" id="nestcut" checked> Cut paths</label>
             <button type="button" class="button" id="neststep" hidden>STEP</button>
             <label class="check small" id="neststockl" hidden title="Each sheet as a solid the parts are in, for CAM"><input type="checkbox" id="neststock" checked> Stock</label>
             <button type="button" class="linkish" id="nestjson">Job JSON</button>

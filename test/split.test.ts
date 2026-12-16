@@ -63,5 +63,41 @@ test("DXFs of a job nested by material: one per group, one per sheet, or one", a
   (["group", "sheet", "job"] as const).forEach((s, i) => dxfFiles(s, job, parts, whole, j.layout, j.sheets, j.names).forEach((f, k) => {
     assert.notEqual(f.text, plain[i][k]);
     assert.match(f.text, /\r\n10\r\n-0\.1\r\n/);
+    // (without the cut paths: the parts' own lines)
+    assert.equal(dxfFiles(s, job, parts, whole, j.layout, j.sheets, j.names, false)[k].text, plain[i][k]);
   }));
+});
+
+test("DXFs with common-line cutting and a kerf: the cut paths and the shared cuts, in every way of splitting", async () => {
+  const { parseExport } = await import("nest-pack");
+  const { newJob, sourceFrom, jobParts } = await import("../src/job.ts");
+  const { groupExport, joinedExport, joinLayouts, nestGroups } = await import("../src/groups.ts");
+  const { dxfFiles } = await import("../src/export/split.ts");
+  const { dxf, lwpoly } = await import("./helpers.ts");
+  const job = newJob();
+  job.sheet = { width: 300, height: 200, margin: 1 };
+  job.distance = 3; job.commonLine = true; job.kerf = 0.2;
+  // (two parts of two materials: two groups, each two copies side by side a kerf apart)
+  job.sources.push(sourceFrom("two.dxf", dxf([lwpoly([[0, 0], [40, 0], [40, 30], [0, 30]], true), lwpoly([[100, 0], [150, 0], [150, 20], [100, 20]], true)], { insunits: 4 })));
+  const [a, b] = jobParts(job);
+  job.edits[a.key] = { copies: 2, material: "Aluminium", t: 3 };
+  job.edits[b.key] = { copies: 2, material: "Plywood", t: 6 };
+  const parts = jobParts(job);
+  const groups = nestGroups(job, parts);
+  assert.equal(groups.length, 2);
+  const layouts = groups.map((g) => {
+    const d = parseExport(groupExport(job, g, groups)).data!;
+    assert.equal(d.settings.commonLine, true); assert.equal(d.settings.kerf, 0.2);
+    const p = d.parts[0];
+    return { layout: { settings: d.settings, placements: [0, 1].map((c) => ({ id: p.id, copy: c, sheet: 0, x: 5 + c * (p.w + 0.2), y: 5, angle: 0, flip: false, check: p.check })) }, sheets: 1 };
+  });
+  const whole = parseExport(joinedExport(job, parts)).data!;
+  assert.equal(whole.settings.kerf, 0.2);
+  const j = joinLayouts(groups, layouts as never, whole.settings as never);
+  for (const s of ["group", "sheet", "job"] as const) {
+    const files = dxfFiles(s, job, parts, whole, j.layout, j.sheets, j.names);
+    assert.ok(files.length >= 1);
+    for (const f of files) assert.match(f.text, /\r\n8\r\nCOMMON\r\n/);
+    for (const f of dxfFiles(s, job, parts, whole, j.layout, j.sheets, j.names, false)) assert.match(f.text, /\r\n8\r\nCOMMON\r\n/);
+  }
 });

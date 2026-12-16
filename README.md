@@ -28,7 +28,8 @@ On the web: https://itsjupiter21.github.io/nest-bench/
   or typed in; a job type can start its jobs with some.
 - **Kerf** (a sheet option, for cutting): the cut's width. The DXF then draws the cut paths: each outline half the
   kerf outside its part and each hole half the kerf inside it, outside corners rounded, so a laser's parts come out
-  true. 0: the lines as drawn (for CAM that offsets the tool itself).
+  true (untick "Cut paths" by the DXF button for the parts' own lines, for CAM that offsets the tool itself). 0: the
+  lines as drawn.
 - **Common-line cutting** (a sheet option, for cutting): straight edges of two parts are lined up a kerf apart so one
   cut does both. The DXF draws each shared cut once, on its own layer (`COMMON`), and leaves it out of the parts'
   outlines.
