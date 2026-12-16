@@ -2,7 +2,7 @@
 // hole of the one around it (so a part lying in another part's hole is a part of its own). Each part is moved so its
 // box (on the true curves) starts at (0, 0), its outline counterclockwise and its holes clockwise, as nest-layout wants.
 import type { Loop, Part } from "nest-pack";
-import { type Piece, type Pt, loopArea, pieceBox, pieceLength, pieceSamples, reversePiece, transformPiece, translate } from "./geom.ts";
+import { type Mat, type Piece, type Pt, loopArea, pieceBox, pieceLength, pieceSamples, reversePiece, transformPiece, translate } from "./geom.ts";
 
 export interface ShapeLoop { pieces: Piece[]; area: number; poly: Pt[]; box: { x0: number; y0: number; x1: number; y1: number } }
 
@@ -30,6 +30,8 @@ export interface Shape {
   layers: string[];
   /** Thickness, mm (a plate's, from a STEP). */
   t?: number;
+  /** Its name in the file, when the file gives one (a DXF block it was inserted from). */
+  name?: string;
   /** Height, mm (a print's, from a mesh): shown, not nested by. */
   height?: number;
   /** A mesh body's move from its file (mm) to the part's frame: 3 x 4, rows x, y, z. */
@@ -93,20 +95,36 @@ function moments(loops: Pt[][]): { centre: Pt; ixy: number } {
   return { centre, ixy: sxy - A * centre.x * centre.y };
 }
 
+/** A block's name as a part's: nest-pack's DXF writes "P5 Plate_ Alu_ Gearbox Back" for "Plate, Alu, Gearbox Back". */
+export function blockName(name: string): string {
+  const m = /^P\d+ (.+)$/.exec(name);
+  return m ? m[1].replace(/_ /g, ", ") : name;
+}
+
+/** nest-pack's DXF writes a copy it turned over as its mirror image, its block named "... (turned over)". */
+const TURNED = " (turned over)";
+
+/** The shape turned over (a half turn about its upright middle line): what was drawn turned over, as it is. */
+export function turnOver(s: Shape): Shape {
+  const m: Mat = [-1, 0, 0, 1, s.w, 0];
+  const flip = (loop: Piece[]) => reverseLoop(loop.map((p) => transformPiece(p, m)));
+  return { ...s, outline: flip(s.outline), holes: s.holes.map(flip), centre: { x: s.w - s.centre.x, y: s.centre.y }, ixy: -s.ixy };
+}
+
 export interface ShapesResult { shapes: Shape[]; tiny: number; crossing: number }
 
 /**
  * Closed contours (mm) into parts. Loops of no area (under 1e-6 mm²) are dropped and counted. A loop is a part's
  * outline or a hole by how deep it lies (outside, inside one, inside two...), unless its `role` says (from its layer).
  */
-export function shapes(contours: { pieces: Piece[]; layers: string[]; role?: "outline" | "hole" }[]): ShapesResult {
+export function shapes(contours: { pieces: Piece[]; layers: string[]; blocks?: string[]; role?: "outline" | "hole" }[]): ShapesResult {
   let tiny = 0;
-  const loops: (ShapeLoop & { layers: string[]; role?: "outline" | "hole" })[] = [];
+  const loops: (ShapeLoop & { layers: string[]; blocks?: string[]; role?: "outline" | "hole" })[] = [];
   for (const c of contours) {
     const area = loopArea(c.pieces);
     if (Math.abs(area) < 1e-6) { tiny++; continue; }
     const poly = polygon(c.pieces);
-    loops.push({ pieces: c.pieces, area, poly, box: polyBox(poly), layers: c.layers, role: c.role });
+    loops.push({ pieces: c.pieces, area, poly, box: polyBox(poly), layers: c.layers, blocks: c.blocks, role: c.role });
   }
   // biggest first, so a loop's parent (the smallest loop around it) is already placed when it comes
   loops.sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
@@ -148,10 +166,14 @@ export function shapes(contours: { pieces: Piece[]; layers: string[]; role?: "ou
     const perimeter = [o, ...hs].reduce((s, loop) => s + loop.reduce((t, p) => t + pieceLength(p), 0), 0);
     const { centre, ixy } = moments([polygon(o), ...hs.map(polygon)]);
     const layers = new Set([...l.layers, ...holeLoops.flatMap((h) => h.layers)]);
-    out.push({
+    const blocks = new Set([...(l.blocks ?? []), ...holeLoops.flatMap((h) => h.blocks ?? [])]);
+    const named = blocks.size === 1 ? blockName([...blocks][0]) : undefined;
+    const turned = named?.endsWith(TURNED);
+    out.push((turned ? turnOver : (x: Shape) => x)({
+      ...(named ? { name: turned ? named.slice(0, -TURNED.length) : named } : {}),
       outline: o, holes: hs, w: box.x1 - box.x0, h: box.y1 - box.y0, area, perimeter,
       at: { x: box.x0, y: box.y0 }, centre, ixy, layers: [...layers],
-    });
+    }));
   });
   return { shapes: out, tiny, crossing };
 }

@@ -215,3 +215,17 @@ test("DXF: a cut layout's layers say what is what: the sheet's edge left out, CU
   assert.equal(layerRole("inside_cut"), "hole");
   assert.equal(layerRole("Bracket"), undefined);
 });
+
+test("DXF: parts named by the blocks they were inserted from; nest-pack's turned-over copies turned back", () => {
+  const L = (m: number) => lwpoly([[0, 0], [40 * m, 0], [40 * m, 10], [10 * m, 10], [10 * m, 30], [0, 30]], true, "CUT-OUTSIDE");
+  const insert = (name: string, x: number, y: number) => [[0, "INSERT"], [8, "0"], [2, name], [10, x], [20, y]] as [number, string | number][];
+  const text = dxf([insert("P1 Plate_ Alu_ Ell", 0, 0), insert("P2 Plate_ Alu_ Ell (turned over)", 100, 0)], {
+    insunits: 4,
+    blocks: [{ name: "P1 Plate_ Alu_ Ell", entities: [L(1)] }, { name: "P2 Plate_ Alu_ Ell (turned over)", entities: [L(-1)] }],
+  });
+  const d = readDrawing("layout.dxf", text);
+  const g = gather(importDrawing(d, defaultOptions(d, "dxf")).shapes);
+  assert.equal(g.length, 1);
+  assert.equal(g[0].count, 2);
+  assert.equal(g[0].shape.name, "Plate, Alu, Ell");
+});

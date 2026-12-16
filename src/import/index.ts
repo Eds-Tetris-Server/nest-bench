@@ -109,7 +109,7 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
     return { shapes: out, open: [], closedByLine: 0, tiny: 0, crossing: 0, duplicates: 0, branches: [], widestJoin: 0, leftOut };
   }
   const m: Mat = scale(o.mmPerUnit);
-  const drawn = d.drawn.filter((x) => layers.has(x.layer)).map((x) => ({ piece: transformPiece(x.piece, m), layer: x.layer }));
+  const drawn = d.drawn.filter((x) => layers.has(x.layer)).map((x) => ({ piece: transformPiece(x.piece, m), layer: x.layer, block: x.block }));
   const c = chain(drawn, o.join ?? JOIN);
   const closed = c.contours.filter((k) => k.closed);
   const open = c.contours.filter((k) => !k.closed);

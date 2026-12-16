@@ -7,6 +7,8 @@ export interface Contour {
   closed: boolean;
   /** Where the source pieces came from (layer names), for the review. */
   layers: string[];
+  /** The blocks its pieces came from (DXF INSERTs). */
+  blocks?: string[];
 }
 
 export interface ChainResult {
@@ -19,7 +21,12 @@ export interface ChainResult {
   widestJoin: number;
 }
 
-export interface Drawn { piece: Piece; layer: string }
+export interface Drawn {
+  piece: Piece;
+  layer: string;
+  /** The block it was inserted from (the outermost), when it was: often a part's name. */
+  block?: string;
+}
 
 /** Whether the piece's end at a (0) or b (1) can be moved without changing what it is (a spline that isn't clamped can't). */
 function movable(p: Piece, end: 0 | 1): boolean {
@@ -82,9 +89,9 @@ export function chain(drawn: Drawn[], join: number): ChainResult {
     for (const i of list) for (const j of list) widestJoin = Math.max(widestJoin, dist(ends[i], ends[j]));
     where.set(n, at);
   }
-  let pieces = items.map(({ piece, layer }, k) => ({
+  let pieces = items.map(({ piece, layer, block }, k) => ({
     piece: moveEnd(moveEnd(piece, 0, where.get(node[2 * k])!), 1, where.get(node[2 * k + 1])!),
-    layer, from: node[2 * k], to: node[2 * k + 1],
+    layer, block, from: node[2 * k], to: node[2 * k + 1],
   }));
 
   // ---- the same piece drawn twice (either way round): kept once
@@ -116,6 +123,7 @@ export function chain(drawn: Drawn[], join: number): ChainResult {
     const first = pieces[s];
     const run: Piece[] = [first.piece];
     const layers = new Set([first.layer]);
+    const blocks = new Set<string>(first.block ? [first.block] : []);
     const start = first.from;
     let end = first.to;
     // forward from its end, then (if it doesn't close) backward from its start
@@ -124,7 +132,7 @@ export function chain(drawn: Drawn[], join: number): ChainResult {
       if (i === undefined) break;
       used[i] = true;
       const q = pieces[i];
-      layers.add(q.layer);
+      layers.add(q.layer); if (q.block) blocks.add(q.block);
       if (q.from === end) { run.push(q.piece); end = q.to; } else { run.push(reversePiece(q.piece)); end = q.from; }
     }
     let head = start;
@@ -134,12 +142,12 @@ export function chain(drawn: Drawn[], join: number): ChainResult {
         if (i === undefined) break;
         used[i] = true;
         const q = pieces[i];
-        layers.add(q.layer);
+        layers.add(q.layer); if (q.block) blocks.add(q.block);
         if (q.to === head) { run.unshift(q.piece); head = q.from; } else { run.unshift(reversePiece(q.piece)); head = q.to; }
         if (head === end) break;
       }
     }
-    contours.push({ pieces: run, closed: head === end, layers: [...layers] });
+    contours.push({ pieces: run, closed: head === end, layers: [...layers], blocks: [...blocks] });
   }
   return { contours, duplicates, branches, widestJoin };
 }

@@ -115,7 +115,7 @@ export function readDxf(text: string): Drawing {
   const problems = new Set<string>();
   const skip = (what: string) => { skipped[what] = (skipped[what] || 0) + 1; };
 
-  function emit(e: Entity, m: Mat, inherited: string, depth: number) {
+  function emit(e: Entity, m: Mat, inherited: string, depth: number, block?: string) {
     if (get(e, 67) === "1") { skip("paper space"); return; }
     let layer = get(e, 8) ?? "0";
     if (layer === "0" && inherited) layer = inherited;
@@ -123,7 +123,7 @@ export function readDxf(text: string): Drawing {
     // its x runs the other way.
     const ez = num(get(e, 230), 1);
     const ocs: Mat = ez < 0 ? multiply(m, scale(-1, 1)) : m;
-    const out = (piece: Piece | null, mat: Mat) => { if (piece) drawn.push({ piece: transformPiece(piece, mat), layer }); };
+    const out = (piece: Piece | null, mat: Mat) => { if (piece) drawn.push({ piece: transformPiece(piece, mat), layer, block }); };
     const pt = (x: number, y: number) => ({ x, y });
 
     switch (e.type) {
@@ -202,8 +202,9 @@ export function readDxf(text: string): Drawing {
         return;
       }
       case "INSERT": {
-        const block = blocks.get(get(e, 2) ?? "");
-        if (!block) { problems.add(`An INSERT of a block that isn't there ("${get(e, 2)}"): left out.`); return; }
+        const outerBlock = block;
+        const block2 = blocks.get(get(e, 2) ?? "");
+        if (!block2) { problems.add(`An INSERT of a block that isn't there ("${get(e, 2)}"): left out.`); return; }
         if (depth > 16) { problems.add("Blocks inserted more than 16 deep: the deeper ones left out."); return; }
         const sx = num(get(e, 41), 1), sy = num(get(e, 42), 1), rot = num(get(e, 50));
         const cols = Math.max(1, parseInt(get(e, 70) ?? "1", 10) || 1), rows = Math.max(1, parseInt(get(e, 71) ?? "1", 10) || 1);
@@ -211,8 +212,9 @@ export function readDxf(text: string): Drawing {
         const at = multiply(ocs, multiply(translate(num(get(e, 10)), num(get(e, 20))), rotate(rot)));
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
-            const mat = multiply(at, multiply(translate(c * dc, r * dr), multiply(scale(sx, sy), translate(-block.base.x, -block.base.y))));
-            for (const child of block.list) emit(child, mat, layer, depth + 1);
+            const mat = multiply(at, multiply(translate(c * dc, r * dr), multiply(scale(sx, sy), translate(-block2.base.x, -block2.base.y))));
+            const name = get(e, 2) ?? "";
+            for (const child of block2.list) emit(child, mat, layer, depth + 1, outerBlock ?? (name.startsWith("*") ? undefined : name));
           }
         }
         return;
