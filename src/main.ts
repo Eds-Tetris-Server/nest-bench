@@ -1,6 +1,6 @@
 // The nest-bench page: files into parts (each file reviewed), the part list, the sheet, the run, and saved jobs.
 // nest-pack is used only through its stable API (its API.md).
-import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
+import { canWatch, checkLayout, commonLines, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best, Layout } from "nest-pack";
 import { COMMON_MATERIALS, COMMON_THICKNESSES, parseThickness, showThickness } from "./materials.ts";
@@ -642,6 +642,11 @@ function renderSheet() {
   $<HTMLInputElement>("smax").value = job.maxSheets ? String(job.maxSheets) : "";
   $<HTMLInputElement>("sbymat").checked = job.byMaterial !== false;
   $<HTMLInputElement>("sholes").checked = job.partsInHoles;
+  // (common-line cutting: for cutting, not printing; the kerf only while it's on)
+  $("scommonl").hidden = typeOf(job).prints;
+  $<HTMLInputElement>("scommon").checked = !!job.commonLine;
+  $("skerfl").hidden = !job.commonLine || typeOf(job).prints;
+  $<HTMLInputElement>("skerf").value = job.kerf ? shown(job.kerf) : "";
 }
 for (const [id, k] of Object.entries(sheetInputs)) {
   $<HTMLInputElement>(id).addEventListener("input", (e) => {
@@ -654,6 +659,16 @@ $<HTMLSelectElement>("sg").addEventListener("change", (e) => { const v = (e.targ
 $<HTMLInputElement>("sbymat").addEventListener("change", (e) => { job.byMaterial = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("smax").addEventListener("input", (e) => { const v = Math.round(+(e.target as HTMLInputElement).value); job.maxSheets = v >= 1 ? v : undefined; changed(); });
 $<HTMLInputElement>("sholes").addEventListener("change", (e) => { job.partsInHoles = (e.target as HTMLInputElement).checked; changed(); });
+$<HTMLInputElement>("scommon").addEventListener("change", (e) => {
+  if ((e.target as HTMLInputElement).checked) job.commonLine = true; else delete job.commonLine;
+  $("skerfl").hidden = !job.commonLine;
+  changed();
+});
+$<HTMLInputElement>("skerf").addEventListener("input", (e) => {
+  const t = (e.target as HTMLInputElement).value, v = +t;
+  if (t === "" || v === 0) delete job.kerf; else if (v > 0) job.kerf = v; else return;
+  changed();
+});
 /** The type's defaults onto the job (a 3MF's bed keeps the size). */
 function useType(t: JobType) {
   job.type = t.id;
@@ -715,7 +730,7 @@ $<HTMLInputElement>("jobname").addEventListener("input", (e) => { job.name = (e.
 
 let run: { stop(): void; watch(on: boolean): void } | null = null;
 let data: ExportData | null = null;
-let best: (Best & { efficiency?: number }) | null = null;
+let best: (Best & { efficiency?: number; shared?: { saved: number; total: number } }) | null = null;
 let started = 0, tries = 0, ended = "", timer = 0;
 let latest: Frame | null = null, drawQueued = false;
 
@@ -734,6 +749,9 @@ function stopRun() {
   clearInterval(timer);
 }
 
+/** A length cut: mm under a metre, else m. */
+const showLength = (mm: number) => (mm < 1000 ? `${Math.round(mm)} mm` : `${(mm / 1000).toFixed(mm < 10000 ? 2 : 1)} m`);
+
 function showState() {
   if (!data) return;
   const seconds = Math.floor((performance.now() - started) / 1000);
@@ -747,7 +765,10 @@ function showState() {
   const groups = best ? new Set(sheetNames).size : 0;
   $("nesthead").textContent = head + (groups > 1 ? `, ${plural(groups, "group")} apart` : "");
   const use = best?.efficiency !== undefined ? `${Math.round(best.efficiency * 100)}% packed. ` : "";
-  $("neststate").textContent = use + (started ? `${plural(tries, "try", "tries")} in ${seconds} s.\n` : "\n") + (ended || "Press Stop when it is good enough.");
+  // (common-line cutting: how much less there is to cut)
+  const cl = best?.shared;
+  const shared = cl && cl.total > 0 && cl.saved > 0 ? `Shared cuts: ${Math.round((100 * cl.saved) / cl.total)}% less cutting (${showLength(cl.saved)}). ` : "";
+  $("neststate").textContent = use + shared + (started ? `${plural(tries, "try", "tries")} in ${seconds} s.\n` : "\n") + (ended || "Press Stop when it is good enough.");
   $("nestbar").classList.toggle("finished", !!ended);
   $("neststop").hidden = !run;
 }
@@ -799,7 +820,9 @@ function showBest() {
   if (!data || !best) return;
   const check = checkLayout(data, best.layout);
   best.efficiency = lastSheetUse(data, check.placed)?.efficiency;
-  drawSheets("nestview", svg(data, check.placed, best.sheets, 0, { lying: true }));
+  const common = data.settings.commonLine ? commonLines(data, best.layout, check.placed) : undefined;
+  best.shared = common && { saved: common.saved, total: common.total };
+  drawSheets("nestview", svg(data, check.placed, best.sheets, 0, { lying: true, common: common?.sheets }));
   const shown = which.value;
   const range = (a: number, b: number) => (a === b ? `sheet ${a + 1}` : `sheets ${a + 1}–${b + 1}`);
   which.replaceChildren(el("option", { value: "", textContent: "All sheets" }),

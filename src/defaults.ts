@@ -11,6 +11,9 @@ export interface Defaults {
   grain?: "width" | "height";
   maxSheets?: number;
   byMaterial?: boolean;
+  /** Common-line cutting (nest-layout 4's settings.commonLine) and its kerf, mm (0 when left out). */
+  commonLine?: boolean;
+  kerf?: number;
 }
 
 export interface JobType {
@@ -39,6 +42,8 @@ export function defaultsOf(job: Job): Defaults {
   if (job.grain) d.grain = job.grain;
   if (job.maxSheets) d.maxSheets = job.maxSheets;
   if (job.byMaterial === false) d.byMaterial = false;
+  if (job.commonLine) d.commonLine = true;
+  if (job.kerf) d.kerf = job.kerf;
   return d;
 }
 
@@ -49,13 +54,15 @@ export function applyDefaults(job: Job, d: Defaults) {
   if (d.grain) job.grain = d.grain; else delete job.grain;
   if (d.maxSheets) job.maxSheets = d.maxSheets; else delete job.maxSheets;
   if (d.byMaterial === false) job.byMaterial = false; else delete job.byMaterial;
+  if (d.commonLine) job.commonLine = true; else delete job.commonLine;
+  if (d.kerf) job.kerf = d.kerf; else delete job.kerf;
 }
 
 /** Whether the job's settings are these (nothing changed by hand); with a bed, its size doesn't count. */
 export function sameAs(job: Job, d: Defaults, bed = false): boolean {
   const mine = defaultsOf(job), theirs: Defaults = { ...d, sheet: { ...d.sheet } };
   if (bed) { theirs.sheet.width = mine.sheet.width; theirs.sheet.height = mine.sheet.height; }
-  const norm = (x: Defaults) => JSON.stringify([x.sheet.width, x.sheet.height, x.sheet.margin, x.distance, x.partsInHoles, x.grain ?? "", x.maxSheets ?? 0, x.byMaterial !== false]);
+  const norm = (x: Defaults) => JSON.stringify([x.sheet.width, x.sheet.height, x.sheet.margin, x.distance, x.partsInHoles, x.grain ?? "", x.maxSheets ?? 0, x.byMaterial !== false, !!x.commonLine, x.kerf ?? 0]);
   return norm(mine) === norm(theirs);
 }
 

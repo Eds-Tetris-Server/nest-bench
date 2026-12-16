@@ -117,3 +117,38 @@ test("a part's material: the list's, else the file's, else its name's; its thick
   assert.equal(p.material, undefined);
   assert.equal(p.part.t, undefined);
 });
+
+test("common-line cutting: the export asks for it with its kerf (0 when none), and two parts touching share one cut", async () => {
+  const { checkLayout, commonLines, toDxf } = await import("nest-pack");
+  const job = newJob();
+  job.sources.push(sourceFrom("two.dxf", dxf([
+    lwpoly([[0, 0], [100, 0], [100, 50], [0, 50]], true), lwpoly([[200, 0], [300, 0], [300, 50], [200, 50]], true),
+  ], { insunits: 4 })));
+  assert.equal(toExport(job).settings.commonLine, undefined);
+  job.commonLine = true;
+  const e = toExport(job);
+  assert.equal(e.settings.commonLine, true);
+  assert.equal(e.settings.kerf, 0);
+  job.kerf = 0.2;
+  assert.equal(toExport(job).settings.kerf, 0.2);
+  // side by side, touching (kerf 0): closer than the gap only along the shared edge
+  // (the same rectangle twice: one part, two copies)
+  assert.deepEqual(e.parts.map((p) => p.copies), [2]);
+  const { id, check } = e.parts[0];
+  const layout = [{ id, copy: 0, sheet: 0, x: 10, y: 10, angle: 0, check }, { id, copy: 1, sheet: 0, x: 110, y: 10, angle: 0, check }];
+  assert.deepEqual(checkLayout(e, layout).problems, []);
+  assert.equal(Math.round(commonLines(e, layout).shared), 50);
+  const text = toDxf(e, layout, { blocks: false });
+  const on = (layer: string) => text.split("\r\n").filter((l, i, all) => l === layer && all[i - 1] === "8").length;
+  assert.equal(on("COMMON"), 1);
+  // without it, the same layout is too close
+  delete job.commonLine;
+  assert.ok(checkLayout(toExport(job), layout).problems.length);
+});
+
+test("an export with common-line cutting opened into a job: on, with its kerf (its distance when it gives none)", () => {
+  const job = newJob();
+  settingsFrom(job, JSON.stringify({ format: "nest-layout 4", units: "mm", settings: { sheet: { width: 500, height: 300, margin: 10 }, distance: 3, commonLine: true }, parts: [] }));
+  assert.equal(job.commonLine, true);
+  assert.equal(job.kerf, 3);
+});

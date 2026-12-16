@@ -26,6 +26,11 @@ On the web: https://itsjupiter21.github.io/nest-bench/
   with the parts of its material and thickness). The workholding library keeps clamps, screws and fixtures for good,
   for any material: no-go zones on every sheet, from a DXF or SVG (a shape on a layer named "sheet" sets the corner)
   or typed in; a job type can start its jobs with some.
+- **Common-line cutting** (a sheet option, for cutting): straight edges of two parts are lined up so one cut does
+  both, and the DXF draws each shared cut once, on its own layer (`COMMON`). Kerf 0 (the default) is for a laser that
+  cuts the lines as drawn: the parts touch there, and the shared stretches are left out of their outlines. A kerf
+  above 0 puts shared edges that far apart with the cut down the middle, for CAM that offsets the tool (the outlines
+  stay whole there: cut `COMMON` instead of those stretches).
 - **Layout:** Nest runs until you press Stop, trying better layouts as it goes. Out of it: DXF, STEP (an assembly of
   the plates on their sheets), 3MF plates (back into the 3MF it came from), the job JSON and the layout JSON.
 - **Saved jobs:** kept in the browser (IndexedDB), with a backup file of all jobs (a zip) to download and open again.

@@ -32,3 +32,16 @@ test("part groups: by filament, then by thickness", () => {
   const g = partGroups(jobParts(job));
   assert.deepEqual(g.map((x) => [x.label, x.copies]).sort(), [["Generic PETG", 1], ["Porima PLA Yellow", 1], ["mixed: Porima PLA Yellow + Generic PETG", 1]]);
 });
+
+test("common-line cutting and its kerf are kept with a type's defaults", () => {
+  const job = newJob();
+  applyDefaults(job, BUILT_IN[0].defaults);
+  job.commonLine = true; job.kerf = 0.15;
+  const d = defaultsOf(job);
+  assert.equal(d.commonLine, true); assert.equal(d.kerf, 0.15);
+  assert.ok(!sameAs(job, BUILT_IN[0].defaults));
+  applyDefaults(job, BUILT_IN[0].defaults);
+  assert.equal(job.commonLine, undefined); assert.equal(job.kerf, undefined);
+  applyDefaults(job, d);
+  assert.ok(sameAs(job, d));
+});

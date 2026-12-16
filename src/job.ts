@@ -67,6 +67,10 @@ export interface Job {
   grain?: "width" | "height";
   partsInHoles: boolean;
   maxSheets?: number;
+  /** Common-line cutting: straight edges of two parts lined up to be cut once (nest-layout 4's settings.commonLine). */
+  commonLine?: boolean;
+  /** mm: the cut's width for common-line cutting; 0 or none: the drawn lines are the cut's path, shared edges touch. */
+  kerf?: number;
   /** Its job type's id (defaults.ts); none: guessed from its files. */
   type?: string;
   /** false: all materials on the same sheets (default: each material on its own, when the parts have several). */
@@ -285,6 +289,7 @@ export function toExport(job: Job, parts = jobParts(job), stocks = stocksOf(job)
   const settings: ExportData["settings"] = { sheet: { ...job.sheet }, distance: job.distance, partsInHoles: job.partsInHoles };
   if (job.grain) settings.grain = job.grain;
   if (job.maxSheets) settings.maxSheets = job.maxSheets;
+  if (job.commonLine) { settings.commonLine = true; settings.kerf = job.kerf ?? 0; }
   const zones = [...(job.keepOut || []), ...stocks.flatMap((st, i) => st.keepOut.map((z) => ({ ...z, sheet: i }))),
     ...(job.holdings ?? []).flatMap((h) => h.zones.map((z) => { const { sheet: _, ...every } = z; return every; }))];
   if (zones.length) settings.keepOut = zones;
@@ -300,6 +305,11 @@ export function settingsFrom(job: Job, text: string) {
     if (e.settings?.grain === "width" || e.settings?.grain === "height") job.grain = e.settings.grain;
     if (typeof e.settings?.partsInHoles === "boolean") job.partsInHoles = e.settings.partsInHoles;
     if (typeof e.settings?.maxSheets === "number") job.maxSheets = e.settings.maxSheets;
+    if (e.settings?.commonLine === true) {
+      job.commonLine = true;
+      // (left out, the export's kerf is its distance)
+      job.kerf = typeof e.settings.kerf === "number" ? e.settings.kerf : job.distance;
+    }
     if (Array.isArray(e.settings?.keepOut) && e.settings.keepOut.length) job.keepOut = e.settings.keepOut;
   } catch { /* not JSON: the review says so */ }
 }

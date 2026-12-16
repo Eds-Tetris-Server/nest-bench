@@ -64,6 +64,8 @@
         <label>Grain <select id="sg" title="Parts then lie with their drawn width along the grain, unless a part says otherwise"><option value="">none</option><option value="width">along the width</option><option value="height">along the height</option></select></label>
         <label>Sheets at most <input id="smax" type="number" min="1" step="1" placeholder="no limit"></label>
         <label class="check"><input id="sholes" type="checkbox"> Parts in holes</label>
+        <label class="check" id="scommonl" title="Straight edges of two parts lined up, so one cut does both"><input id="scommon" type="checkbox"> Common-line cutting</label>
+        <label id="skerfl" hidden title="0: the drawn lines are the cut's path (a laser cutting the lines as drawn): shared edges touch and are cut once. More: shared edges lie this far apart, the cut down the middle (CAM that offsets the tool)">Kerf, mm <input id="skerf" type="number" min="0" step="any" placeholder="0"></label>
         <label class="check" id="sbymatl" hidden><input id="sbymat" type="checkbox"> Each material and thickness on its own sheets</label>
       </div>
       <p class="defaults small"><button type="button" class="linkish" id="defsave"></button>
