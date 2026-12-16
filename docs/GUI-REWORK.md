@@ -38,3 +38,6 @@ by part; `job.result.names` has each sheet's material (when nested by material).
 - Logo: nest-bench's own mark (`public/logo/nest-bench.svg`, also the favicon): a lagoon sheet with an L plate and a disc
   nested in its corner, in the Spunwave colours. Footer: "nest-bench is [a spunwave project]" (Jupiter's by-spunwave artwork;
   the light version is the same with the lockup's ink and lagoon).
+- A job nested by group is one nest-pack job per group. Its Job JSON and Layout JSON downloads are zips of one file per
+  group, each as nest-pack takes it; the job files carry `job: { name, type, group }` (nest-pack ignores it). A zip that
+  isn't a backup opens as its files, so the job zip opens back as one job, grouped again.

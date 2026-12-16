@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { strFromU8, unzipSync } from "fflate";
 import { checkLayout, parseExport, type Layout } from "nest-pack";
 import { newJob, sourceFrom, jobParts, toExport } from "../src/job.ts";
-import { groupExport, joinedExport, joinLayouts, nestGroups } from "../src/groups.ts";
+import { groupExport, joinedExport, joinLayouts, nestGroups, splitLayout } from "../src/groups.ts";
 import { bedOf, write3mf } from "../src/export/threemf.ts";
 import { drawingOf } from "../src/job.ts";
 import { project } from "./helpers.ts";
@@ -33,6 +33,14 @@ test("nest by material: one export per filament, joined into one layout that nes
   assert.deepEqual(c.problems, []);
   assert.equal(c.placed.length, 3);
   assert.deepEqual(new Set(j.names), new Set(["Porima PLA Yellow", "Generic PETG", "mixed: Porima PLA Yellow + Generic PETG"]));
+  // cut back into each group's own job and layout: each as nest-pack takes it
+  splitLayout(job, groups, j.layout, j.names).forEach((l, k) => {
+    const d = parseExport(groupExport(job, groups[k], k === 0)).data!;
+    assert.deepEqual(l.placements.map((p) => p.sheet), [0]);
+    const ck = checkLayout(d, l);
+    assert.deepEqual(ck.problems, []);
+    assert.equal(ck.placed.length, 1);
+  });
   // the 3MF: a plate per material, named by it
   const bodies = drawingOf(job.sources[0]).drawing!.bodies!;
   const byName = new Map(bodies.map((b) => [b.name, b]));

@@ -61,3 +61,16 @@ export function joinLayouts(groups: Group[], layouts: ({ layout: Layout; sheets:
   });
   return { layout: { settings, placements }, sheets: at, names };
 }
+
+/** The joined layout cut back into each group's own (its sheets from 0, with its own export's settings): the jobs as
+ * nest-pack ran them. names: each sheet's group label, as joinLayouts gave it. */
+export function splitLayout(job: Job, groups: Group[], layout: Layout, names: string[]): Layout[] {
+  return groups.map((g, k) => {
+    const first = names.indexOf(g.label);
+    const placements = first < 0 ? [] : layout.placements.filter((p) => names[p.sheet] === g.label).map((p) => ({ ...p, sheet: p.sheet - first }));
+    return { settings: groupExport(job, g, k === 0).settings as Layout["settings"], placements };
+  });
+}
+
+/** A file name's safe form of a group's label. */
+export const fileLabel = (label: string) => label.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();

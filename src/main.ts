@@ -3,7 +3,8 @@
 import { canWatch, checkLayout, frameSvg, lastSheetUse, parseExport, startNesting, svg, toDxf } from "nest-pack";
 import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best, Layout } from "nest-pack";
-import { groupExport, joinedExport, joinLayouts, nestGroups, partGroups } from "./groups.ts";
+import { fileLabel, groupExport, joinedExport, joinLayouts, nestGroups, partGroups, splitLayout } from "./groups.ts";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrints, loadTypes, newTypeId, sameAs, saveTypes, typeOf, usedType } from "./defaults.ts";
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
@@ -71,11 +72,25 @@ async function save() {
 
 // ---------------------------------------------------------------- files in
 
-async function addFiles(files: FileList | File[]) {
+/** A zip that isn't a backup (a job split by group, say): the files in it, opened as if dropped one by one. */
+async function unzipped(files: FileList | File[]): Promise<File[]> {
+  const out: File[] = [];
+  for (const f of Array.from(files)) {
+    if (!/\.zip$/i.test(f.name)) { out.push(f); continue; }
+    const zip = unzipSync(new Uint8Array(await f.arrayBuffer()));
+    if (zip["backup.json"]) { out.push(f); continue; }
+    for (const [name, bytes] of Object.entries(zip)) if (!name.endsWith("/")) out.push(new File([bytes as Uint8Array<ArrayBuffer>], name.split("/").pop()!));
+  }
+  return out;
+}
+
+async function addFiles(given: FileList | File[]) {
   selectPane("parts");
   $("importproblem").hidden = true;
   const problems: string[] = [];
-  for (const f of Array.from(files)) {
+  let files: File[];
+  try { files = await unzipped(given); } catch { files = []; problems.push("A zip couldn't be read."); }
+  for (const f of files) {
     try {
       const binary = /\.(stl|3mf)$/i.test(f.name);
       const text = binary ? "" : await f.text();
@@ -85,7 +100,14 @@ async function addFiles(files: FileList | File[]) {
       if (s.kind === "json") {
         const parsed = parseExport(text);
         if (parsed.error) throw new Error(`${f.name}: ${parsed.error}`);
-        if (!job.sources.length) settingsFrom(job, text);
+        if (!job.sources.length) {
+          settingsFrom(job, text);
+          // the job's type, when nest-bench wrote it (by name: ids are this browser's)
+          const info = (JSON.parse(text) as { job?: { name?: string; type?: string } }).job;
+          const t = loadTypes().find((x) => x.name === info?.type);
+          if (t) job.type = t.id;
+          if (info?.name && job.name === "New job") { job.name = info.name; $<HTMLInputElement>("jobname").value = job.name; }
+        }
         renderSheet();
       } else {
         const { error } = drawingOf(s);
@@ -796,8 +818,28 @@ $("nest3mf").addEventListener("click", () => {
       (w.clones ? `; ${plural(w.clones, "copy", "copies")} added` : "") + ". Open it in Bambu Studio or OrcaSlicer and slice.";
   } catch (e) { $("nestsaid").textContent = (e as Error).message; }
 });
-$("nestjson").addEventListener("click", () => download(`${fileBase()}.json`, JSON.stringify(toExport(job, parts)), "application/json"));
-$("nestlayout").addEventListener("click", () => { if (best) download(`${fileBase()} layout.json`, JSON.stringify(best.layout), "application/json"); });
+// A job nested by group is one nest-pack job per group: its JSON downloads are a zip of one file per group, each as
+// nest-pack takes it (and nest-bench opens the job files back into one job, grouped again by their parts' material).
+function perGroup(what: (g: ReturnType<typeof nestGroups>[number], k: number, groups: ReturnType<typeof nestGroups>) => unknown, suffix: string) {
+  const groups = nestGroups(job, parts);
+  const files: Record<string, Uint8Array> = {};
+  groups.forEach((g, k) => { files[`${fileBase()} - ${fileLabel(g.label)}${suffix}.json`] = strToU8(JSON.stringify(what(g, k, groups))); });
+  downloadBytes(`${fileBase()}${suffix}.zip`, zipSync(files), "application/zip");
+}
+/** What nest-pack doesn't read but nest-bench does: the job's name and type (and, split by group, which group). */
+const jobInfo = (group?: string) => ({ job: { name: job.name, type: typeOf(job).name, ...(group ? { group } : {}) } });
+$("nestjson").addEventListener("click", () => {
+  if (nestGroups(job, parts).length) perGroup((g, k) => ({ ...jobInfo(g.label), ...groupExport(job, g, k === 0) }), "");
+  else download(`${fileBase()}.json`, JSON.stringify({ ...jobInfo(), ...toExport(job, parts) }), "application/json");
+});
+$("nestlayout").addEventListener("click", () => {
+  if (!best) return;
+  const groups = nestGroups(job, parts);
+  if (groups.length && sheetNames.length) {
+    const layouts = splitLayout(job, groups, best.layout, sheetNames);
+    perGroup((_, k) => layouts[k], " layout");
+  } else download(`${fileBase()} layout.json`, JSON.stringify(best.layout), "application/json");
+});
 
 /** A saved job's last layout, shown as it was (when the job is still the same). */
 function showSaved() {
