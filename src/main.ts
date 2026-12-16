@@ -148,6 +148,7 @@ const paint = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(
 async function addFiles(list: FileList | File[]) {
   // copied first: the file input empties its list as soon as this returns to it
   const given = [...list];
+  for (const ext of new Set(given.map(extOf))) count(`import-${ext}`);
   selectPane("parts");
   $("importproblem").hidden = true;
   const problems: string[] = [];
@@ -896,6 +897,7 @@ function startRun() {
     return;
   }
   data = whole.data;
+  count("nest");
   best = null; tries = 0; ended = ""; started = performance.now(); latest = null;
   cutSheet.replaceChildren();
   $("sheets").hidden = true;
@@ -967,8 +969,16 @@ $("nestlive").addEventListener("toggle", () => run?.watch($<HTMLDetailsElement>(
 $("nestgo").addEventListener("click", startRun);
 $("neststop").addEventListener("click", () => { stopRun(); ended = "Stopped."; showState(); });
 
+// Anonymous usage counts for spunwave's own GoatCounter (stats.spunwave.com/s.js, loaded by index.html on
+// nest.spunwave.com and beta.nest.spunwave.com only, and not when the browser asks for Do Not Track): an event name
+// such as "nest" or "export-dxf", never a file name or anything in the job. Does nothing when the script isn't there.
+function count(event: string) {
+  try { (window as { goatcounter?: { count?: (v: object) => void } }).goatcounter?.count?.({ path: event, title: event, event: true }); } catch { /* counting never gets in the way */ }
+}
+function extOf(f: { name: string }) { return /\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1].toLowerCase() ?? "other"; }
 function download(name: string, text: string, type: string) { downloadBytes(name, text, type); }
 function downloadBytes(name: string, data: string | Uint8Array, type: string) {
+  count(`export-${extOf({ name })}`);
   const a = el("a", { href: URL.createObjectURL(new Blob([data as BlobPart], { type })), download: name });
   document.body.append(a);
   a.click();
