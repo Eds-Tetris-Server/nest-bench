@@ -62,6 +62,10 @@ async function upload(files) {
   await send("DOM.setFileInputFiles", { nodeId: q.nodeId, files });
   await sleep(1000);
 }
+const until = async (what, ok, seconds = 30) => {
+  for (let i = 0; i < seconds * 4; i++) { const v = await what(); if (ok(v)) return v; await sleep(250); }
+  return what();
+};
 async function nest(seconds) {
   log("nest");
   await click("#nestgo");
@@ -270,6 +274,26 @@ try {
   await ev('which.value = "1"; which.dispatchEvent(new Event("change"))');
   assert.equal(await ev('document.querySelector("#nestview figcaption:not([hidden])").textContent'), "Sheet 2");
   assert.equal(await ev('document.querySelectorAll("#nestview svg:not([hidden])").length'), 1);
+  // the demos: each a job with its machine, its notes shown
+  const demo = async (k) => {
+    await ev(`document.querySelectorAll("#demos button")[${k}].click()`);
+    await until(() => ev(`[document.getElementById("importing").hidden, document.getElementById("partsum").textContent].join("|")`), (v) => /^true\|\d+ parts?, /.test(v), 30);
+    return { sum: await text("partsum"), type: await ev(`document.getElementById("jobtype").selectedOptions[0].textContent`), groups: await ev(`document.querySelectorAll("#partrows tr.grouphead").length`) };
+  };
+  await click("#jobnew");
+  await sleep(300);
+  assert.equal(await ev(`document.getElementById("demos").hidden`), false);
+  const laserDemo = await demo(1);
+  assert.deepEqual(laserDemo, { sum: "8 parts, 9 copies to nest.", type: "Laser 600 × 400 plywood (demo)", groups: 1 });
+  assert.equal(await ev(`document.getElementById("sg").value`), "width");
+  assert.match(await text("demotitle"), /Laser: plywood parts/);
+  assert.equal(await ev(`document.getElementById("demos").hidden`), true);
+  await click("#jobnew");
+  await sleep(300);
+  const printDemo = await demo(2);
+  assert.deepEqual(printDemo, { sum: "3 parts, 8 copies to nest.", type: "3D printer 256 mm (demo)", groups: 2 });
+  await click("#demohide");
+  assert.equal(await ev(`document.getElementById("demotips").hidden`), true);
   assert.deepEqual(errors, []);
   console.log("browser test: passed");
 } finally {

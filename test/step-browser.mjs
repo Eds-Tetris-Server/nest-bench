@@ -172,6 +172,16 @@ try {
   const reread = await until(() => db(`done(jobs.flatMap((j) => j.sources).filter((s) => s.kind === "step").map((s) => s.reader ?? 1).join())`), (v) => v === "2", 30);
   assert.equal(reread, "2");
   assert.equal(await ev(`document.querySelectorAll("#partrows tr:not(.grouphead)").length`), 2);
+  // the CNC demo: 6995's plates, its router, clamps and part-used sheet
+  await ev('document.getElementById("jobnew").click()');
+  await sleep(300);
+  await ev(`document.querySelectorAll("#demos button")[0].click()`);
+  await until(() => ev(`[document.getElementById("importing").hidden, document.getElementById("partsum").textContent].join("|")`), (v) => /^true\|\d+ parts?, /.test(v), 90);
+  assert.equal(await text("partsum"), "17 parts, 17 copies to nest.");
+  assert.equal(await ev(`[...document.querySelectorAll("#partrows tr.grouphead .fold")].map((b) => b.firstChild.nextSibling?.textContent ?? b.textContent).length`), 4);
+  assert.equal(await ev(`document.getElementById("sw").value`), "609.6");
+  assert.match(await text("holdnote"), /"Toe clamps \(demo\)" \(5 zones\)/);
+  assert.match(await text("stocknote"), /"Leftover Aluminium, 6.35 mm \(demo\)" is the first of the Aluminium, 6.35 mm parts' sheets/);
   assert.deepEqual(errors, []);
   console.log("STEP browser test: passed");
 } finally {

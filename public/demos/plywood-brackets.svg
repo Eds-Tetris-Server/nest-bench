@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A nest-bench demo: two brackets (the same part twice), a plate with holes and a round corner, a ring. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200">
+  <g id="brackets">
+    <path d="M10,10 h60 v15 h-45 v45 h-15 z"/>
+    <path d="M90,10 h60 v15 h-45 v45 h-15 z"/>
+  </g>
+  <path d="M170,10 h100 a20,20 0 0 1 20,20 v60 h-120 z M190,40 a8,8 0 1 0 16,0 a8,8 0 1 0 -16,0 z M240,50 h20 v20 h-20 z"/>
+  <circle cx="60" cy="140" r="40"/>
+  <circle cx="60" cy="140" r="25"/>
+</svg>

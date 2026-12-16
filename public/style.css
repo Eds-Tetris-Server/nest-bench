@@ -78,6 +78,11 @@ header .inside { padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem
 
 /* files in */
 .drop { border: 2px dashed var(--line); border-radius: .4rem; padding: .6rem; font-size: .82rem; text-align: center; background: var(--card); }
+.demos { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: center; margin: .5rem 0; }
+.demotips { margin: .6rem 0; padding: .5rem .8rem; font-size: .85rem; }
+.demotips summary { font-weight: 600; cursor: pointer; }
+.demotips ol { padding-left: 1.2rem; margin: .4rem 0; }
+.demotips li + li { margin-top: .3rem; }
 .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
 .source { background: var(--card); border: 1px solid var(--line); border-radius: .4rem; margin-top: .45rem; padding: .55rem; }
 .source summary { cursor: pointer; }

@@ -76,6 +76,8 @@ export interface Job {
   /** Sheets from the library to start on, in order: each one's used area a no-go zone on its sheet (the first of its
    * group's sheets, the next, ...). */
   stocks?: Stock[];
+  /** The demo it was made from (demos.ts): its notes are shown with it. */
+  demo?: string;
   /** Workholding from its library: its zones on every sheet. None: the job type's (main.ts fills them in). */
   holdings?: JobHolding[];
   /** (Jobs saved before several could be chosen: the one sheet from the library. Read by stocksOf.) */

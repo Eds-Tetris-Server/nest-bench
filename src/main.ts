@@ -21,6 +21,7 @@ import { type Job, type JobPart, type PartEdit, type Source, type Turn, drawingO
 import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
 import { type StockSheet, storeEvents, backup, deleteHolding, deleteJob, deleteSheet, keepStorage, listHoldings, listJobs, listSheets, loadJob, restoreBackup, saveHolding, saveJob, saveSheet } from "./store.ts";
+import { DEMOS, type Demo } from "./demos.ts";
 import { type Holding, type HoldItem, circleItem, itemsFromDrawing, jobHolding, rectItem } from "./holding.ts";
 
 
@@ -65,6 +66,7 @@ let saveTimer = 0;
 let kept: boolean | null = null;
 function changed(what: { sources?: boolean; parts?: boolean } = { parts: true }) {
   job.updated = Date.now();
+  showDemo();
   parts = jobParts(job);
   if (what.sources) renderSources(); else updateSources();
   // (what the last nest said fits on no sheet holds for that job only: the sheet or the parts may have changed)
@@ -632,8 +634,10 @@ function renderSheet() {
   renderDefaults();
   renderLibrary();
   renderHoldings();
-  for (const [id, k] of Object.entries(sheetInputs)) $<HTMLInputElement>(id).value = String(job.sheet[k]);
-  $<HTMLInputElement>("sd").value = String(job.distance);
+  // (rounded to a µm: a size worked out in inches may be 609.5999…)
+  const shown = (v: number) => String(Math.round(v * 1000) / 1000);
+  for (const [id, k] of Object.entries(sheetInputs)) $<HTMLInputElement>(id).value = shown(job.sheet[k]);
+  $<HTMLInputElement>("sd").value = shown(job.distance);
   $<HTMLSelectElement>("sg").value = job.grain ?? "";
   $<HTMLInputElement>("smax").value = job.maxSheets ? String(job.maxSheets) : "";
   $<HTMLInputElement>("sbymat").checked = job.byMaterial !== false;
@@ -1393,6 +1397,7 @@ async function rereadPlates() {
 
 function load() {
   meshRows.clear();
+  showDemo();
   jobsDialog.close();
   which.value = "";
   cutSheet.replaceChildren();
@@ -1416,6 +1421,56 @@ async function restore(bytes: Uint8Array) {
   await renderJobs();
   renderLibrary();
   $("jobsnote").textContent = `${plural(jobs, "job")} and ${plural(sheets, "library sheet")} opened from the backup.`;
+}
+
+// ---------------------------------------------------------------- demos: a job each, with its machine and libraries
+
+for (const d of DEMOS) {
+  const b = el("button", { type: "button", className: "linkish", textContent: d.title });
+  b.addEventListener("click", () => loadDemo(d));
+  $("demos").append(b);
+}
+$("demohide").addEventListener("click", () => { delete job.demo; showDemo(); changed(); });
+
+/** The demo's line (only on an empty job) and its notes (on a job made from one). */
+function showDemo() {
+  $("demos").hidden = job.sources.length > 0;
+  const d = DEMOS.find((x) => x.id === job.demo);
+  $("demotips").hidden = !d;
+  if (!d) return;
+  $("demotitle").textContent = `About this demo: ${d.title}`;
+  $("demotiplist").replaceChildren(...d.tips.map((t) => el("li", { textContent: t })));
+}
+
+/** A demo as a new job: its machine, workholding and part-used sheets added where they aren't (as they were left, if
+ * they are), then its files. */
+async function loadDemo(d: Demo) {
+  const types = loadTypes();
+  if (!types.some((t) => t.id === d.type.id)) saveTypes([...types, d.type]);
+  try {
+    const holds = await listHoldings(), sheets = await listSheets();
+    for (const h of d.holdings ?? []) if (!holds.some((x) => x.id === h.id)) await saveHolding({ ...h, updated: Date.now() });
+    for (const s of d.leftovers ?? []) if (!sheets.some((x) => x.id === s.id)) await saveSheet({ ...s, updated: Date.now() });
+  } catch { /* (no IndexedDB: the job alone) */ }
+  clearTimeout(saveTimer);
+  if (job.sources.length) await save();
+  job = freshJob();
+  job.name = d.job;
+  job.type = d.type.id;
+  job.demo = d.id;
+  applyDefaults(job, typeOf(job).defaults);
+  let stocks: StockSheet[] = [];
+  try { stocks = (await listSheets()).filter((s) => d.leftovers?.some((x) => x.id === s.id)); } catch { /* none */ }
+  if (stocks.length) job.stocks = stocks.map((s) => ({ id: s.id, name: s.name, keepOut: s.keepOut, ...(s.material !== undefined ? { material: s.material } : {}), ...(s.t !== undefined ? { t: s.t } : {}) }));
+  load();
+  try {
+    const files = await Promise.all(d.files.map(async (f) => {
+      const r = await fetch(`demos/${encodeURIComponent(f)}`);
+      if (!r.ok) throw new Error(`The demo's file "${f}" couldn't be fetched (${r.status}).`);
+      return new File([await r.blob()], f);
+    }));
+    await addFiles(files);
+  } catch (e) { $("importproblem").hidden = false; $("importproblem").textContent = (e as Error).message; }
 }
 
 async function startNew() {

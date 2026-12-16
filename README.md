@@ -15,6 +15,10 @@ On the web: https://itsjupiter21.github.io/nest-bench/
   part's own Material field moves it to another group. A part's material is the file's (a 3MF's filament), else what
   its name says ("Plate, Alu, Gearbox": Aluminium; STEP files from Onshape carry no material); a STEP plate's
   thickness is its own.
+- **Demos:** on an empty job, "Or try a demo": a CNC job of FRC team 6995's robot plates (one Onshape STEP) on a
+  24 × 12 in router with toe clamps and a part-used aluminium sheet; plywood parts on a laser with grain (DXF and SVG);
+  a slicer project with two filaments (3MF). Each adds its machine (a job type), workholding and sheets, marked
+  "(demo)", and shows notes on what to look at. Files in `public/demos/` (`test/make-demo-3mf.mjs` makes the 3MF).
 - **Job types:** Laser cut, CNC, Printed, and your own. Each keeps the defaults for what the files don't say (sheet,
   margin, gap...). A job's type is guessed from its first file; a slicer 3MF's bed sets the sheet.
 - **Sheet:** size, margin, gap, parts in holes, and each material and thickness on its own sheets (a 3MF's filaments,
