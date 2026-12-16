@@ -8,7 +8,7 @@ import { readSvg } from "./svg.ts";
 import { flatten, read3mf, readObj, readStl } from "./mesh.ts";
 import { plateShape } from "./parts.ts";
 import { loopPieces } from "../draw.ts";
-import type { Plate } from "./step/index.ts";
+import { type Plate, flatMatrix } from "./step/index.ts";
 
 export type { Drawing } from "./dxf.ts";
 export type { Shape } from "./parts.ts";
@@ -117,8 +117,7 @@ export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
       const f = p.flat;
       out.push({
         ...s, at: { x: at, y: 0 }, t: p.part.t, up: p.part.up, check: p.part.check,
-        // p' = (x·p, y·p, up·p) − min
-        step: { body: p.body, flat: [...f.x, -f.min[0], ...f.y, -f.min[1], ...f.up, -f.min[2]] },
+        step: { body: p.body, flat: flatMatrix(f) },
       });
     }
     return { shapes: out, open: [], closedByLine: 0, tiny: 0, crossing: 0, duplicates: 0, branches: [], widestJoin: 0, leftOut };

@@ -9,7 +9,7 @@ import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrin
 import { loopPieces, piecesPath, fillOf, thumbnail } from "./draw.ts";
 import { isometric } from "./isometric.ts";
 import { JOIN, type Kind, importDrawing, layerRole } from "./import/index.ts";
-import { type Plate, type StepWrite, isStep, readStep, writeStep } from "./import/step/index.ts";
+import { type Plate, type StepWrite, isStep, placeMatrix, readStep, writeStep } from "./import/step/index.ts";
 
 /** What a layer's name makes of its contours, said beside it. */
 const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", sheet: ", the sheet's edge" };
@@ -861,10 +861,7 @@ function stepJob(): StepWrite | string {
     } else {
       i = product(`drawn:${p.part.id}`, () => ({ name: p.part.id, outline: p.part.outline, holes: p.part.holes ?? [], t: pt }));
     }
-    // flip (a half turn about the upright line through its middle), turn, move: FORMAT.md, Placing a part
-    const a = ((pl.angle ?? 0) * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
-    const f = pl.flip ? -1 : 1, fx = pl.flip ? p.part.w : 0, fz = pl.flip ? pt : 0;
-    const m = [c * f, -sn, 0, c * fx + pl.x, sn * f, c, 0, sn * fx + pl.y, 0, 0, f, fz];
+    const m = placeMatrix(pl, p.part.w, pt);
     sheets[pl.sheet ?? 0]?.placed.push({ product: i, name: `${p.part.id} ${(pl.copy ?? 0) + 1}`, m });
   }
   return { name: job.name || "nested", products, files, sheets };

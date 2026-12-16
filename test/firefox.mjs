@@ -65,6 +65,10 @@ try {
   await upload([step]);
   for (let i = 0; i < 100 && !/parts?, /.test(await ev(`document.getElementById("partsum").textContent`)); i++) await sleep(200);
   assert.equal(await ev(`document.getElementById("partsum").textContent`), "2 parts, 3 copies to nest.", "the STEP's plates");
+  // saved with its plates: the job opens again without reading the file
+  await sleep(1500);
+  await send("browsingContext.reload", { context: ctx, wait: "complete" }); await sleep(2500);
+  assert.equal(await ev(`document.getElementById("partsum").textContent`), "2 parts, 3 copies to nest.", "the STEP job after a reload");
   const mine = errors.filter((e) => !/downloadable font/.test(e));
   assert.deepEqual(mine, [], "no errors in the console");
   console.log("firefox test: passed");

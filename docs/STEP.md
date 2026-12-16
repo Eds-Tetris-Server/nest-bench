@@ -23,8 +23,11 @@ export it:
 4. **May turn over** when every face lies flat at the bottom or the top, or stands upright.
 5. **check**: Sheet layout's ten numbers (box, footprint area, its edges' count, length, middle and spread).
 
-Every solid of the file is a part; shells are listed as left out. Identical plates lying the same way are copies of
-one part; a copy turned in the file is listed apart (as drawn, its w and h differ).
+Every solid of the file is a part, named for its product; shells are listed as left out. One difference from Sheet
+layout, by choice: Sheet layout makes each solid a part of its own (copies 1, ids "name", "name (2)"...), while
+nest-bench counts plates that are the same as drawn as copies of one part ("Repeated parts: Group as copies", the
+default; "List separately" gives Sheet layout's parts). A copy turned in the file is not the same as drawn (its w and h
+differ), so it is listed apart either way.
 
 ### Checked against Sheet layout
 

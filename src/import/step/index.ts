@@ -65,4 +65,19 @@ export async function writeStep(job: StepWrite): Promise<Uint8Array> {
   return (await ask<{ bytes: Uint8Array }>({ write: job })).bytes;
 }
 
+/** A plate's move from the file to its frame, 3 x 4 (rows x, y, z): p' = (x·p, y·p, up·p) − min. */
+export function flatMatrix(f: NonNullable<Plate["flat"]>): number[] {
+  return [...f.x, -f.min[0], ...f.y, -f.min[1], ...f.up, -f.min[2]];
+}
+
+/**
+ * A copy's move from its part's frame onto its sheet, 3 x 4: flip (a half turn about the upright line through the
+ * part's middle: x → w − x, z → t − z), turn, move, as FORMAT.md places a part.
+ */
+export function placeMatrix(pl: { x: number; y: number; angle?: number; flip?: boolean }, w: number, t: number): number[] {
+  const a = ((pl.angle ?? 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const f = pl.flip ? -1 : 1, fx = pl.flip ? w : 0, fz = pl.flip ? t : 0;
+  return [c * f, -s, 0, c * fx + pl.x, s * f, c, 0, s * fx + pl.y, 0, 0, f, fz];
+}
+
 export const isStep = (name: string) => /\.(step|stp)$/i.test(name);

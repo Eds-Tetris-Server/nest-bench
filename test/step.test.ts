@@ -98,3 +98,48 @@ test("a plate placed turned and flipped in a sheet reads back the same", () => {
   const box = call({ op: "box", s: 1, o: [0, 0, 0], x: [1, 0, 0], z: [0, 0, 1] });
   near(box.min[0], 220); near(box.max[0], 300); near(box.min[1], 750); near(box.max[1], 870); near(box.min[2], 0); near(box.max[2], 6);
 });
+
+test("each copy lands where the layout puts it (FORMAT.md's placePoint), from a STEP's own located solids", async () => {
+  const { writeStepFixture } = await import("./step-fixture.ts");
+  const { flatMatrix, placeMatrix } = await import("../src/import/step/index.ts");
+  const { mkdtempSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const file = join(mkdtempSync(join(tmpdir(), "nest-step-")), "plates.step");
+  await writeStepFixture(file);
+  const read = load(readFileSync(file));
+  // the fixture's bodies: bracket at the origin, bracket moved, strip moved: each with its frame from the rules
+  const plates = read.bodies.map((b, s) => { const p = stepPart(call, s); assert.ok(!("error" in p)); return { name: b.name, p, flat: flatMatrix(p.flat) }; });
+  call({ op: "clearProducts" });
+  plates.forEach((pl, s) => call({ op: "product", s, m: pl.flat }));
+  // FORMAT.md: X = flip ? w − x : x, then turned by angle about (0, 0), then moved by (x, y)
+  const placePoint = (q: { x: number; y: number }, w: number, at: { x: number; y: number; angle: number; flip: boolean }) => {
+    const X = at.flip ? w - q.x : q.x, a = (at.angle * Math.PI) / 180;
+    return { x: at.x + X * Math.cos(a) - q.y * Math.sin(a), y: at.y + X * Math.sin(a) + q.y * Math.cos(a) };
+  };
+  const placed: { product: number; name: string; m: number[]; box: number[]; hole?: { x: number; y: number } }[] = [];
+  let k = 0;
+  for (const angle of [0, 90, 180, 270]) for (const flip of [false, true]) {
+    const s = k % plates.length, { p } = plates[s], w = p.w / 1000, h = p.h / 1000, t = p.t / 1000;
+    const at = { x: 200 + 250 * (k % 4), y: 200 + 250 * Math.floor(k / 4), angle, flip };
+    const corners = [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => placePoint({ x, y }, w, at));
+    placed.push({ product: s, name: `copy ${k}`, m: placeMatrix(at, w, t),
+      box: [Math.min(...corners.map((c) => c.x)), Math.min(...corners.map((c) => c.y)), Math.max(...corners.map((c) => c.x)), Math.max(...corners.map((c) => c.y)), t],
+      // the bracket's round hole (d 10 at 30, 40 as drawn): where a flip shows
+      ...(plates[s].name === "bracket" ? { hole: placePoint({ x: 30, y: 40 }, w, at) } : {}) });
+    k++;
+  }
+  const bytes = write({ name: "test", products: plates.map((pl) => pl.name), sheets: [{ name: "Sheet 1", w: 0, h: 0, t: 0, at: I, placed }] });
+  const back = load(bytes);
+  assert.equal(back.bodies.length, placed.length);
+  back.bodies.forEach((b, s) => {
+    const box = call({ op: "box", s, o: [0, 0, 0], x: [1, 0, 0], z: [0, 0, 1] });
+    const want = placed[s].box;
+    const got = [box.min[0], box.min[1], box.max[0], box.max[1], box.max[2] - box.min[2]];
+    want.forEach((v, i) => near(got[i], v, 0.01));
+    near(box.min[2], 0, 1e-6);
+    const hole = placed[s].hole;
+    if (hole) near(call({ op: "lineDistance", s, p: [hole.x, hole.y, 0], d: [0, 0, 1] }), 5, 0.01);
+  });
+  assert.equal(placed.filter((x) => x.hole).length, 6);
+});
