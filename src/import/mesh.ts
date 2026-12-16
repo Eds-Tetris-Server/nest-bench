@@ -14,6 +14,8 @@ export interface MeshBody {
   tri: Float64Array;
   /** The slicer plate it is on (3MF from Bambu Studio or OrcaSlicer), from 1. */
   plate?: number;
+  /** Already lying as it is made (a 3MF's build plate): its +Z is up and it isn't turned over. */
+  placed?: boolean;
 }
 
 export interface MeshFile { bodies: MeshBody[]; units: Units; problems: string[] }
@@ -168,7 +170,7 @@ export function read3mf(bytes: Uint8Array): MeshFile {
     triangles(path, item.attrs.objectid, matrix3mf(item.attrs.transform), out);
     if (!out.length) continue;
     const name = obj?.attrs.name || `object ${item.attrs.objectid}`;
-    bodies.push({ name, tri: new Float64Array(out), plate: plateOf.get(item.attrs.objectid) });
+    bodies.push({ name, tri: new Float64Array(out), plate: plateOf.get(item.attrs.objectid), placed: true });
   }
   if (!bodies.length) throw new Error("This 3MF has nothing on its build plate.");
   // names told apart
@@ -300,7 +302,7 @@ export interface FlatResult {
 }
 
 /** A body (mm) laid flat as Nest lays a part: a shape with its thickness, whether it may turn over, and its move. */
-export function flatten(tri: Float64Array, layer: string): FlatResult {
+export function flatten(tri: Float64Array, layer: string, placed = false): FlatResult {
   const w = weld(tri);
   const P = (i: number): V3 => [w.p[3 * i], w.p[3 * i + 1], w.p[3 * i + 2]];
   const T = w.t.length / 3;
@@ -355,15 +357,18 @@ export function flatten(tri: Float64Array, layer: string): FlatResult {
     regions.push(r);
   }
 
-  // which side is down: the largest flat face (nestUp)
-  let best: V3 | null = null, bestArea = 0;
-  for (const r of regions) {
-    if (r.area < bestArea * (1 - 1e-6)) continue;
-    if (!best || r.area > bestArea * (1 + 1e-6) || lower(r.n, best)) best = r.n;
-    bestArea = Math.max(bestArea, r.area);
+  // which side is down: the largest flat face (nestUp), unless it already lies as it is made (a slicer's plate)
+  let up: V3 = [0, 0, 1];
+  if (!placed) {
+    let best: V3 | null = null, bestArea = 0;
+    for (const r of regions) {
+      if (r.area < bestArea * (1 - 1e-6)) continue;
+      if (!best || r.area > bestArea * (1 + 1e-6) || lower(r.n, best)) best = r.n;
+      bestArea = Math.max(bestArea, r.area);
+    }
+    if (!best || bestArea < 0.05 * total) return { error: "has no flat face to lie on" };
+    up = [-best[0], -best[1], -best[2]];
   }
-  if (!best || bestArea < 0.05 * total) return { error: "has no flat face to lie on" };
-  const up: V3 = [-best[0], -best[1], -best[2]];
   const x = reference(up), y = cross(up, x);
 
   // candidate angles: the straight edges of the faces lying straight up or down (nestAngles), modulo 90
@@ -523,16 +528,17 @@ export function flatten(tri: Float64Array, layer: string): FlatResult {
   const shape = s.shapes[0];
   if (!shape) return { error: "has no outline" };
 
-  // may it turn over (nestUpAny): every face lies at the bottom or the top, or stands upright
+  // may it turn over (nestUpAny): every face lies at the bottom or the top, or stands upright. A face here is a flat
+  // region (its normal the area-weighted one): a mesh's small facets have noisy normals, so upright is within 1e-3.
   let either = true;
-  for (let i = 0; i < T && either; i++) {
-    if (!area[i]) continue;
-    const nz = dot(normal[i], up);
+  for (const r of regions) {
+    const nz = dot(r.n, up);
     if (Math.abs(nz) > 1 - 1e-5) {
-      for (let c = 0; c < 3 && either; c++) { const z = fz[w.t[3 * i + c]]; either = Math.abs(z) < SAME || Math.abs(z - t) < SAME; }
-    } else either = Math.abs(nz) < 1e-4;
+      for (const i of r.tris) for (let c = 0; c < 3 && either; c++) { const z = fz[w.t[3 * i + c]]; either = Math.abs(z) < SAME || Math.abs(z - t) < SAME; }
+    } else either = Math.abs(nz) < 1e-3;
+    if (!either) break;
   }
   shape.t = Math.round(t * 1000) / 1000;
-  shape.up = either ? "any" : "fixed";
+  shape.up = either && !placed ? "any" : "fixed";
   return { shape, outline: how };
 }

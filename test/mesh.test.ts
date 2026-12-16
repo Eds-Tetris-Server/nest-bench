@@ -106,6 +106,19 @@ test("STL: two plates in one file are two bodies", () => {
   assert.equal(gather(r.shapes)[0].count, 2);
 });
 
+test("3MF: a body stays as it lies on the plate (no laying flat): standing on its edge it is 3 x 50, 30 high", () => {
+  const tri = plate(false);
+  const verts: string[] = [], tris: string[] = [];
+  for (let i = 0; i < tri.length; i += 3) verts.push(`<vertex x="${tri[i]}" y="${tri[i + 2]}" z="${tri[i + 1]}"/>`);  // y and z swapped: on its edge
+  for (let i = 0; i < tri.length / 3; i += 3) tris.push(`<triangle v1="${i}" v2="${i + 2}" v3="${i + 1}"/>`);
+  const model = `<model unit="millimeter"><resources><object id="1" type="model"><mesh><vertices>${verts.join("")}</vertices><triangles>${tris.join("")}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>`;
+  const d = readDrawing("edge.3mf", zipSync({ "3D/3dmodel.model": strToU8(model) }));
+  const r = importDrawing(d, defaultOptions(d, "3mf"));
+  const s = r.shapes[0];
+  near(s.w, 50, 1e-4); near(s.h, 3, 1e-4); near(s.t!, 30, 1e-3);
+  assert.equal(s.up, "fixed");
+});
+
 test("OBJ: quads, named by o", () => {
   const v: string[] = [], f: string[] = [];
   const tri = plate(false);
@@ -134,6 +147,7 @@ test("3MF: build items through transforms and components, units, and the plates 
   assert.deepEqual(d.bodies!.map((b) => b.name), ["plate 1 · Plate", "plate 2 · Plate copy"]);
   const r = importDrawing(d, defaultOptions(d, "3mf"));
   assert.equal(r.shapes.length, 2);
+  assert.deepEqual(r.shapes.map((s) => s.up), ["fixed", "fixed"]);        // as the slicer placed it
   near(r.shapes[0].w, 50, 1e-4);
   const g = gather(r.shapes);
   assert.equal(g.length, 1);

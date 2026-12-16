@@ -73,14 +73,23 @@ export interface ImportResult extends Omit<ChainResult, "contours"> {
   rectangles: string[];
 }
 
+/** A body laid flat once per scale: ticking bodies on and off doesn't do it again. */
+const flattened = new WeakMap<object, Map<number, ReturnType<typeof flatten>>>();
+
 export function importDrawing(d: Drawing, o: ImportOptions): ImportResult {
   const layers = new Set(o.layers ?? d.layers.filter((l) => !l.off).map((l) => l.name));
   if (d.bodies) {
     const out: Shape[] = [], notPlates: string[] = [], rectangles: string[] = [];
     for (const b of d.bodies) {
       if (!layers.has(b.name)) continue;
-      const tri = o.mmPerUnit === 1 ? b.tri : b.tri.map((v) => v * o.mmPerUnit);
-      const f = flatten(tri, b.name);
+      let byUnit = flattened.get(b);
+      if (!byUnit) flattened.set(b, (byUnit = new Map()));
+      let f = byUnit.get(o.mmPerUnit);
+      if (!f) {
+        f = flatten(o.mmPerUnit === 1 ? b.tri : b.tri.map((v) => v * o.mmPerUnit), b.name, b.placed);
+        byUnit.set(o.mmPerUnit, f);
+      }
+      if (f.shape) f = { ...f, shape: { ...f.shape } };
       if (f.shape) { out.push(f.shape); if (f.outline === "rectangle") rectangles.push(b.name); }
       else notPlates.push(`${b.name}: ${f.error}`);
     }

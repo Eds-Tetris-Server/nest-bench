@@ -177,7 +177,8 @@ function sourceCard(s: Source): HTMLElement {
 
   if (mesh) {
     card.append(units, layers, el("div", { className: "row" }, el("label", { className: "check" }, merge, " Count the same part again as a copy")),
-      el("p", { className: "small", textContent: "Each body lies on its largest flat face; its outline is that of its bottom or top, and only holes through it count (as Nest does in Onshape)." }), out, preview);
+      el("p", { className: "small", textContent: (drawing!.bodies!.some((b) => b.placed) ? "Each body stays as it lies on the build plate (up is up; not turned over)" : "Each body lies on its largest flat face") +
+        "; its outline is that of its bottom or top, and only holes through it count (as Nest does in Onshape)." }), out, preview);
   } else card.append(units, layers, repairs, out, preview);
   cards.set(s.id, { out, summary, preview, mmPer, unit });
   return card;
