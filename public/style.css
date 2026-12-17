@@ -184,7 +184,7 @@ header .inside { padding: .6rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem
 .holdzones { list-style: none; padding: 0; margin: .3rem 0; }
 .holdzones li { display: flex; justify-content: space-between; gap: .5rem; }
 .holdform { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin-top: .3rem; }
-.holdform input[type=number] { width: 4.5rem; }
+.holdform input.holdnum { width: 4.5rem; }
 .ascut { border-bottom: 1px solid var(--line); padding-bottom: .45rem; }
 
 /* saved jobs */
@@ -282,3 +282,10 @@ nav { display: none; }
 .toobignote { color: var(--bad); font-size: .85rem; font-weight: 600; }
 .toobigcount { color: var(--bad); font-weight: 600; }
 .copybox { display: block; width: 100%; margin-top: .3rem; font: inherit; font-size: .8rem; }
+
+/* a length and the unit it is shown in: one box */
+.len { display: inline-flex; align-items: stretch; }
+.len input { min-width: 0; flex: 1 1 auto; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.len select.unit { flex: 0 0 auto; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; padding-inline: .3rem; }
+.fields .len { width: 100%; }
+.groupkind .len input.thick { width: 7rem; flex: 0 1 auto; }

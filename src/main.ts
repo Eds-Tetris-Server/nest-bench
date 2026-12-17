@@ -4,6 +4,7 @@ import { canWatch, checkLayout, commonLines, frameSvg, lastSheetUse, parseExport
 import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best, Layout } from "nest-pack";
 import { COMMON_MATERIALS, COMMON_THICKNESSES, parseThickness, showThickness } from "./materials.ts";
+import { LENGTH_UNITS, type LengthUnit, parseLength, showLength as lengthIn, unitById, unitKey } from "./units.ts";
 import { type Group, fileLabel, groupExport, groupStocks, joinedExport, joinLayouts, nestGroups, partGroups, sheetKind, splitLayout, stockFits, stockKey, stockOn } from "./groups.ts";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrints, loadTypes, newTypeId, sameAs, saveTypes, typeOf, usedType } from "./defaults.ts";
@@ -458,16 +459,30 @@ function groupKind(g: Group): HTMLElement {
     mat.addEventListener("change", () => setAll((e) => { e.material = mat.value.trim(); }));
     box.append(el("label", {}, "Material ", mat));
     const own = free.some(ownThickness);
-    const t = el("input", { type: "text", value: g.t !== undefined ? showThickness(g.t) : "", placeholder: "not set", className: "thick", spellcheck: false, disabled: own,
-      title: own ? "The STEP plates' own thickness" : "In mm, or inches: 1/4\" or 0.25 in" });
+    // (its unit: auto, as before (inches when a whole number of 64ths, else mm), or one chosen, for all groups)
+    const unit = thicknessUnit(), fixed = unit === "auto" ? null : unitById(unit);
+    // (shown from a part's own thickness: the group's is rounded to 0.01 mm, and 1/8" would come back as 0.1252 in)
+    const exact = g.t !== undefined ? free.find((p) => p.part.t !== undefined)?.part.t ?? g.t : undefined;
+    const t = el("input", { type: "text", value: exact !== undefined ? (fixed ? lengthIn(exact, fixed) : showThickness(exact)) : "", placeholder: "not set", className: "thick", spellcheck: false, disabled: own,
+      title: own ? "The STEP plates' own thickness" : fixed ? `In ${fixed.name}, or with a unit: 1/4", 6 mm` : "In mm, or inches: 1/4\" or 0.25 in" });
     t.setAttribute("list", "tlist");
     t.addEventListener("change", () => {
-      const v = t.value.trim() ? parseThickness(t.value) : undefined;
-      if (t.value.trim() && v === undefined) { t.setCustomValidity("A thickness in mm, or inches: 6.35, 1/4\", 0.25 in"); t.reportValidity(); return; }
+      const typed = t.value.trim();
+      const read = !typed ? undefined : fixed ? parseLength(typed, fixed) : parseThickness(typed);
+      const v = read !== undefined && read > 0 && read < 1000 ? read : undefined;
+      if (typed && v === undefined) { t.setCustomValidity(fixed ? `A thickness in ${fixed.name}, or with a unit: 1/4", 6 mm` : "A thickness in mm, or inches: 6.35, 1/4\", 0.25 in"); t.reportValidity(); return; }
       t.setCustomValidity("");
       setAll((e) => { if (v === undefined) delete e.t; else e.t = v; }, free.filter((p) => !ownThickness(p)));
     });
-    box.append(el("label", {}, "Thickness ", t));
+    const menu = el("select", { className: "unit", disabled: own }) as HTMLSelectElement;
+    menu.setAttribute("aria-label", "Thickness units");
+    menu.replaceChildren(el("option", { value: "auto", textContent: "auto" }), ...LENGTH_UNITS.map((u) => el("option", { value: u.id, textContent: u.name })));
+    menu.value = unit;
+    menu.addEventListener("change", () => {
+      try { localStorage.setItem(unitKey("thickness"), menu.value); } catch { /* not kept */ }
+      renderParts();
+    });
+    box.append(el("label", {}, "Thickness ", el("span", { className: "len" }, t, menu)));
   }
   return box;
 }
@@ -631,14 +646,37 @@ function renderDefaults() {
   showStock();
 }
 
+// ---------------------------------------------------------------- lengths, each field in its own unit (units.ts)
+
+/** The unit a length field is shown in (kept in this browser; mm until another is chosen). */
+function unitOf(field: string): LengthUnit { try { return unitById(localStorage.getItem(unitKey(field))); } catch { return unitById("mm"); } }
+/** A field's unit menu: chosen, it is kept and the field shown again in it (`again`). */
+function unitMenu(select: HTMLSelectElement, field: string, again: () => void) {
+  select.replaceChildren(...LENGTH_UNITS.map((u) => el("option", { value: u.id, textContent: u.name })));
+  select.value = unitOf(field).id;
+  select.addEventListener("change", () => {
+    try { localStorage.setItem(unitKey(field), select.value); } catch { /* not kept */ }
+    again();
+  });
+}
+/** A length field's value in mm (a number alone in its unit, or with one: "24 in", 1/4"), if `ok` allows it; else
+ * undefined, and the field says what it takes (an empty field is undefined, and not marked). */
+function readLength(input: HTMLInputElement, field: string, ok: (mm: number) => boolean): number | undefined {
+  const v = parseLength(input.value, unitOf(field)), good = v !== undefined && ok(v);
+  input.setCustomValidity(good || !input.value.trim() ? "" : `A length in ${unitOf(field).name}, or with its unit: 24 in, 1/4", 610 mm`);
+  return good ? v : undefined;
+}
+/** The unit thicknesses are shown in: "auto" (inches when a whole number of 64ths, else mm), or a unit's id. */
+function thicknessUnit(): string { try { const u = localStorage.getItem(unitKey("thickness")); return u && LENGTH_UNITS.some((x) => x.id === u) ? u : "auto"; } catch { return "auto"; } }
+/** A length shown in a field's unit. */
+function inUnit(mm: number, field: string): string { return lengthIn(mm, unitOf(field)); }
+
 function renderSheet() {
   renderDefaults();
   renderLibrary();
   renderHoldings();
-  // (rounded to a µm: a size worked out in inches may be 609.5999…)
-  const shown = (v: number) => String(Math.round(v * 1000) / 1000);
-  for (const [id, k] of Object.entries(sheetInputs)) $<HTMLInputElement>(id).value = shown(job.sheet[k]);
-  $<HTMLInputElement>("sd").value = shown(job.distance);
+  for (const [id, k] of Object.entries(sheetInputs)) $<HTMLInputElement>(id).value = inUnit(job.sheet[k], id);
+  $<HTMLInputElement>("sd").value = inUnit(job.distance, "sd");
   $<HTMLSelectElement>("sg").value = job.grain ?? "";
   $<HTMLInputElement>("smax").value = job.maxSheets ? String(job.maxSheets) : "";
   $<HTMLSelectElement>("sfree").value = job.freeSide ?? "";
@@ -648,7 +686,8 @@ function renderSheet() {
   $("scommonl").hidden = typeOf(job).prints;
   $<HTMLInputElement>("scommon").checked = !!job.commonLine;
   $("skerfl").hidden = typeOf(job).prints;
-  $<HTMLInputElement>("skerf").value = job.kerf ? shown(job.kerf) : "";
+  $<HTMLInputElement>("skerf").value = job.kerf ? inUnit(job.kerf, "skerf") : "";
+  for (const input of ["sw", "sh", "sm", "sd", "skerf"]) $<HTMLInputElement>(input).setCustomValidity("");
   showKerf();
 }
 /** A kerf wider than the gap: the cut paths of neighbours would overlap. */
@@ -658,11 +697,27 @@ const showKerf = () => {
 };
 for (const [id, k] of Object.entries(sheetInputs)) {
   $<HTMLInputElement>(id).addEventListener("input", (e) => {
-    const v = +(e.target as HTMLInputElement).value;
-    if (Number.isFinite(v) && (e.target as HTMLInputElement).value !== "") { job.sheet[k] = v; changed(); if (k !== "margin") { renderLibrary(); renderHoldings(); } }
+    const v = readLength(e.target as HTMLInputElement, id, (x) => (k === "margin" ? x >= 0 : x > 0));
+    if (v !== undefined) { job.sheet[k] = v; changed(); if (k !== "margin") { renderLibrary(); renderHoldings(); } }
   });
 }
-$<HTMLInputElement>("sd").addEventListener("input", (e) => { const v = (e.target as HTMLInputElement).value; if (v !== "" && +v >= 0) { job.distance = +v; showKerf(); changed(); } });
+$<HTMLInputElement>("sd").addEventListener("input", (e) => {
+  const v = readLength(e.target as HTMLInputElement, "sd", (x) => x >= 0);
+  if (v !== undefined) { job.distance = v; showKerf(); changed(); }
+});
+// (typed with a unit, "24 in", a field shows the length in its own unit once left)
+for (const [id, mmOf] of [...Object.entries(sheetInputs).map(([id, k]) => [id, () => job.sheet[k]] as const),
+  ["sd", () => job.distance] as const, ["skerf", () => job.kerf ?? 0] as const]) {
+  const input = $<HTMLInputElement>(id);
+  input.addEventListener("change", () => {
+    if (input.validationMessage || !input.value.trim()) return;
+    input.value = id === "skerf" && !job.kerf ? "" : inUnit(mmOf(), id);
+  });
+  unitMenu(document.querySelector<HTMLSelectElement>(`select.unit[data-for="${id}"]`)!, id, () => {
+    input.setCustomValidity("");
+    input.value = id === "skerf" && !job.kerf ? "" : inUnit(mmOf(), id);
+  });
+}
 $<HTMLSelectElement>("sg").addEventListener("change", (e) => { const v = (e.target as HTMLSelectElement).value; job.grain = v === "width" || v === "height" ? v : undefined; changed(); });
 $<HTMLInputElement>("sbymat").addEventListener("change", (e) => { job.byMaterial = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("smax").addEventListener("input", (e) => { const v = Math.round(+(e.target as HTMLInputElement).value); job.maxSheets = v >= 1 ? v : undefined; changed(); });
@@ -677,8 +732,8 @@ $<HTMLInputElement>("scommon").addEventListener("change", (e) => {
   changed();
 });
 $<HTMLInputElement>("skerf").addEventListener("input", (e) => {
-  const t = (e.target as HTMLInputElement).value, v = +t;
-  if (t === "" || v === 0) delete job.kerf; else if (v > 0) job.kerf = v; else return;
+  const input = e.target as HTMLInputElement, v = readLength(input, "skerf", (x) => x >= 0);
+  if (!input.value.trim() || v === 0) delete job.kerf; else if (v !== undefined) job.kerf = v; else return;
   showKerf();
   changed();
 });
@@ -1341,23 +1396,27 @@ function holdingCard(h: Holding, t: JobType, types: JobType[]): HTMLElement {
     return el("li", {}, el("span", { textContent: item.label }), out);
   }));
   const kind = el("select", {}, el("option", { value: "rect", textContent: "Rectangle" }), el("option", { value: "circle", textContent: "Circle" }));
-  const field = (label: string) => { const i = el("input", { type: "number", step: "any" }); i.setAttribute("aria-label", label); return [i, el("label", {}, `${label} `, i)] as const; };
+  const field = (label: string) => { const i = el("input", { type: "text", spellcheck: false, autocomplete: "off", className: "holdnum" }); i.setAttribute("aria-label", label); return [i, el("label", {}, `${label} `, i)] as const; };
   const [x, xl] = field("x"), [y, yl] = field("y"), [w, wl] = field("w"), [hh, hl] = field("h"), [d, dl] = field("⌀");
   dl.hidden = true;
   kind.addEventListener("change", () => { const c = kind.value === "circle"; wl.hidden = hl.hidden = c; dl.hidden = !c; });
+  // (the zone's numbers in one unit, chosen here for every holding's form: a number alone is in it, "2 in" in inches)
+  const unit = el("select", { className: "unit" }) as HTMLSelectElement;
+  unit.setAttribute("aria-label", "Zone units");
+  unitMenu(unit, "holding", () => renderHoldings());
   const add = el("button", { type: "button", className: "linkish", textContent: "Add" });
   add.addEventListener("click", () => {
-    const v = (i: HTMLInputElement) => (i.value.trim() === "" ? NaN : +i.value);
+    const v = (i: HTMLInputElement) => parseLength(i.value, unitOf("holding")) ?? NaN;
     let item: HoldItem | null = null;
     if (kind.value === "circle" && v(d) > 0 && Number.isFinite(v(x)) && Number.isFinite(v(y))) item = circleItem(v(x), v(y), v(d));
     if (kind.value === "rect" && v(w) > 0 && v(hh) > 0 && Number.isFinite(v(x)) && Number.isFinite(v(y))) item = rectItem(v(x), v(y), v(w), v(hh));
-    if (!item) { $("holdsaid").textContent = "A zone needs x, y and a size over 0 (mm, from the sheet's lower left corner)."; return; }
+    if (!item) { $("holdsaid").textContent = `A zone needs x, y and a size over 0 (${unitOf("holding").name}, from the sheet's lower left corner).`; return; }
     $("holdsaid").textContent = "";
     h.items.push(item);
     holdingChanged(h);
   });
   const zones = el("details", {}, el("summary", { className: "small", textContent: `${plural(h.items.length, "zone")}${h.from ? ` · from ${h.from}` : ""}` }), list,
-    el("div", { className: "holdform small" }, kind, xl, yl, wl, hl, dl, add));
+    el("div", { className: "holdform small" }, kind, xl, yl, wl, hl, dl, unit, add));
   return el("div", { className: `libitem${used ? " current" : ""}` }, pic, name, zones,
     el("label", { className: "check small" }, always, ` Always for ${t.name} jobs`),
     el("div", { className: "row" }, use, del));
