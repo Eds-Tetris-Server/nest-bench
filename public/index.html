@@ -66,6 +66,7 @@
         <label id="skerfl" title="The cut's width. The DXF then draws the cut paths (outlines half of it out, holes half of it in), so a laser's parts come out true. 0: the lines as drawn, for CAM that offsets the tool itself">Kerf, mm <input id="skerf" type="number" min="0" step="any" placeholder="0"></label>
         <label>Grain <select id="sg" title="Parts then lie with their drawn width along the grain, unless a part says otherwise"><option value="">none</option><option value="width">along the width</option><option value="height">along the height</option></select></label>
         <label>Sheets at most <input id="smax" type="number" min="1" step="1" placeholder="no limit"></label>
+        <label>Keep free <select id="sfree" title="The side of the last sheet kept clear for parts added later: the parts there are packed against the other side"><option value="">automatic</option><option value="right">right</option><option value="left">left</option><option value="top">top</option><option value="bottom">bottom</option></select></label>
         <label class="check"><input id="sholes" type="checkbox"> Parts in holes</label>
         <label class="check" id="scommonl" title="Straight edges of two parts lined up, so one cut does both"><input id="scommon" type="checkbox"> Common-line cutting</label>
         <p class="problem" id="kerfwide" hidden>The kerf is wider than the part gap: neighbouring cuts overlap.</p>

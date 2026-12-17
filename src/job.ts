@@ -72,6 +72,9 @@ export interface Job {
   /** mm: the cut's width. The DXF draws the cut paths (the parts come out true), and common-line cutting puts shared
    * edges this far apart. 0 or none: the lines as drawn (shared edges touch). */
   kerf?: number;
+  /** The side of the last sheet (each run's, by material) kept clear for parts added later: nest-pack packs that sheet
+   * against the other side (nest-layout 4's settings.freeSide). None: nest-pack picks. */
+  freeSide?: FreeSide;
   /** Its job type's id (defaults.ts); none: guessed from its files. */
   type?: string;
   /** false: all materials on the same sheets (default: each material on its own, when the parts have several). */
@@ -90,6 +93,10 @@ export interface Job {
   /** The best layout of the last run, with the export it was made for (to tell when it is out of date). */
   result?: { layout: Layout; sheets: number; efficiency?: number; madeFor: string; at: number; names?: string[] };
 }
+
+export const FREE_SIDES = ["right", "left", "top", "bottom"] as const;
+export type FreeSide = (typeof FREE_SIDES)[number];
+export const isFreeSide = (v: unknown): v is FreeSide => (FREE_SIDES as readonly unknown[]).includes(v);
 
 export function newJob(): Job {
   const now = Date.now();
@@ -291,6 +298,7 @@ export function toExport(job: Job, parts = jobParts(job), stocks = stocksOf(job)
   if (job.grain) settings.grain = job.grain;
   if (job.maxSheets) settings.maxSheets = job.maxSheets;
   if (job.commonLine) { settings.commonLine = true; settings.kerf = job.kerf ?? 0; }
+  if (job.freeSide) settings.freeSide = job.freeSide;
   const zones = [...(job.keepOut || []), ...stocks.flatMap((st, i) => st.keepOut.map((z) => ({ ...z, sheet: i }))),
     ...(job.holdings ?? []).flatMap((h) => h.zones.map((z) => { const { sheet: _, ...every } = z; return every; }))];
   if (zones.length) settings.keepOut = zones;
@@ -311,6 +319,7 @@ export function settingsFrom(job: Job, text: string) {
       // (left out, the export's kerf is its distance)
       job.kerf = typeof e.settings.kerf === "number" ? e.settings.kerf : job.distance;
     }
+    if (isFreeSide(e.settings?.freeSide)) job.freeSide = e.settings.freeSide;
     if (Array.isArray(e.settings?.keepOut) && e.settings.keepOut.length) job.keepOut = e.settings.keepOut;
   } catch { /* not JSON: the review says so */ }
 }
