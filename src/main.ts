@@ -969,11 +969,11 @@ $("nestlive").addEventListener("toggle", () => run?.watch($<HTMLDetailsElement>(
 $("nestgo").addEventListener("click", startRun);
 $("neststop").addEventListener("click", () => { stopRun(); ended = "Stopped."; showState(); });
 
-// Anonymous usage counts for spunwave's own GoatCounter (stats.spunwave.com/s.js, loaded by index.html on
+// Anonymous usage counts for spunwave's own Umami (stats.spunwave.com/s.js, loaded by index.html on
 // nest.spunwave.com and beta.nest.spunwave.com only, and not when the browser asks for Do Not Track): an event name
 // such as "nest" or "export-dxf", never a file name or anything in the job. Does nothing when the script isn't there.
 function count(event: string) {
-  try { (window as { goatcounter?: { count?: (v: object) => void } }).goatcounter?.count?.({ path: event, title: event, event: true }); } catch { /* counting never gets in the way */ }
+  try { (window as { umami?: { track?: (name: string) => void } }).umami?.track?.(event); } catch { /* counting never gets in the way */ }
 }
 function extOf(f: { name: string }) { return /\.([a-z0-9]{1,5})$/i.exec(f.name)?.[1].toLowerCase() ?? "other"; }
 function download(name: string, text: string, type: string) { downloadBytes(name, text, type); }
