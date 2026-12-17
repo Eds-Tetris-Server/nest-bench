@@ -17,7 +17,7 @@ import { type Plate, type StepWrite, isStep, placeMatrix, readStep, stepLoaded, 
 
 /** What a layer's name makes of its contours, said beside it. */
 const ROLE: Record<string, string> = { outline: ", outlines", hole: ", holes", sheet: ", the sheet's edge" };
-import { type Job, type JobPart, type PartEdit, type Source, type Turn, drawingOf, forget, fromBase64, importOf, jobParts, newJob, ownThickness, settingsFrom, sourceFrom, STEP_READER, stocksOf, toExport } from "./job.ts";
+import { type Job, type JobPart, type PartEdit, type Source, type Turn, drawingOf, forget, fromBase64, importOf, isFreeSide, jobParts, newJob, ownThickness, settingsFrom, sourceFrom, STEP_READER, stocksOf, toExport } from "./job.ts";
 import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
 import { type StockSheet, storeEvents, backup, deleteHolding, deleteJob, deleteSheet, keepStorage, listHoldings, listJobs, listSheets, loadJob, restoreBackup, saveHolding, saveJob, saveSheet } from "./store.ts";
@@ -641,6 +641,7 @@ function renderSheet() {
   $<HTMLInputElement>("sd").value = shown(job.distance);
   $<HTMLSelectElement>("sg").value = job.grain ?? "";
   $<HTMLInputElement>("smax").value = job.maxSheets ? String(job.maxSheets) : "";
+  $<HTMLSelectElement>("sfree").value = job.freeSide ?? "";
   $<HTMLInputElement>("sbymat").checked = job.byMaterial !== false;
   $<HTMLInputElement>("sholes").checked = job.partsInHoles;
   // (common-line cutting: for cutting, not printing; the kerf only while it's on)
@@ -665,6 +666,11 @@ $<HTMLInputElement>("sd").addEventListener("input", (e) => { const v = (e.target
 $<HTMLSelectElement>("sg").addEventListener("change", (e) => { const v = (e.target as HTMLSelectElement).value; job.grain = v === "width" || v === "height" ? v : undefined; changed(); });
 $<HTMLInputElement>("sbymat").addEventListener("change", (e) => { job.byMaterial = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("smax").addEventListener("input", (e) => { const v = Math.round(+(e.target as HTMLInputElement).value); job.maxSheets = v >= 1 ? v : undefined; changed(); });
+$<HTMLSelectElement>("sfree").addEventListener("change", (e) => {
+  const v = (e.target as HTMLSelectElement).value;
+  if (isFreeSide(v)) job.freeSide = v; else delete job.freeSide;
+  changed();
+});
 $<HTMLInputElement>("sholes").addEventListener("change", (e) => { job.partsInHoles = (e.target as HTMLInputElement).checked; changed(); });
 $<HTMLInputElement>("scommon").addEventListener("change", (e) => {
   if ((e.target as HTMLInputElement).checked) job.commonLine = true; else delete job.commonLine;
@@ -969,9 +975,10 @@ $("nestlive").addEventListener("toggle", () => run?.watch($<HTMLDetailsElement>(
 $("nestgo").addEventListener("click", startRun);
 $("neststop").addEventListener("click", () => { stopRun(); ended = "Stopped."; showState(); });
 
-// Anonymous usage counts for spunwave's own Umami (stats.spunwave.com/s.js, loaded by index.html on
-// nest.spunwave.com and beta.nest.spunwave.com only, and not when the browser asks for Do Not Track): an event name
-// such as "nest" or "export-dxf", never a file name or anything in the job. Does nothing when the script isn't there.
+// Anonymous usage counts for spunwave's own Umami (stats.spunwave.com/s.js, on nest.spunwave.com and
+// beta.nest.spunwave.com only, and not when the browser asks for Do Not Track): an event name such as "nest" or
+// "export-dxf", never a file name or anything in the job. Does nothing when the script isn't there, and this fork's
+// index.html doesn't load it: its GitHub Pages site counts nothing.
 function count(event: string) {
   try { (window as { umami?: { track?: (name: string) => void } }).umami?.track?.(event); } catch { /* counting never gets in the way */ }
 }

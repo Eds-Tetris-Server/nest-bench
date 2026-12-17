@@ -45,3 +45,17 @@ test("common-line cutting and its kerf are kept with a type's defaults", () => {
   applyDefaults(job, d);
   assert.ok(sameAs(job, d));
 });
+
+test("keep free is kept with a type's defaults", () => {
+  const job = newJob();
+  applyDefaults(job, BUILT_IN[1].defaults);
+  job.freeSide = "bottom";
+  const d = defaultsOf(job);
+  assert.equal(d.freeSide, "bottom");
+  assert.ok(!sameAs(job, BUILT_IN[1].defaults));
+  applyDefaults(job, BUILT_IN[1].defaults);
+  assert.equal(job.freeSide, undefined);
+  applyDefaults(job, d);
+  assert.equal(job.freeSide, "bottom");
+  assert.ok(sameAs(job, d));
+});

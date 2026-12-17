@@ -26,6 +26,9 @@ On the web: https://nest.spunwave.com, built from `main` (the beta, built from `
   with the parts of its material and thickness). The workholding library keeps clamps, screws and fixtures for good,
   for any material: no-go zones on every sheet, from a DXF or SVG (a shape on a layer named "sheet" sets the corner)
   or typed in; a job type can start its jobs with some.
+- **Keep free** (a sheet option): the side of the last sheet (right, left, top or bottom) kept clear for parts added
+  later: nest-pack packs that sheet against the other side (`settings.freeSide`); earlier sheets are filled as ever.
+  Automatic: nest-pack picks. Kept with a job type's defaults, so a type can open every Onshape link with it.
 - **Kerf** (a sheet option, for cutting): the cut's width. The DXF then draws the cut paths: each outline half the
   kerf outside its part and each hole half the kerf inside it, outside corners rounded, so a laser's parts come out
   true (untick "Cut paths" by the DXF button for the parts' own lines, for CAM that offsets the tool itself). 0: the
@@ -86,3 +89,5 @@ exception, and the rest) is listed in the THIRD-PARTY.md the build writes into `
 - Rollback: revert the commit and push, or on the server `nest-pull rollback main` (or `beta`), which serves the build
   before it until the next push. `nest-pull list` shows the last five builds.
 - `.github/workflows/pages.yml` also still publishes `main` on GitHub Pages (https://itsjupiter21.github.io/nest-bench/).
+  This fork (Eds-Tetris-Server) publishes its `main` there too: https://eds-tetris-server.github.io/nest-bench/, with
+  nest-pack from the fork's Keep free commit and without the visit counter.

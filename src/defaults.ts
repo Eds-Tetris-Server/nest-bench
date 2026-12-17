@@ -2,7 +2,7 @@
 // for what the files don't say (sheet, margin, gap, ...); a slicer 3MF's bed still sets the sheet's size and no-go
 // zone. A job's type is guessed from its files (prints: a printing type; else the cutting type used last) and can be
 // changed. Kept in this browser (localStorage).
-import type { Job } from "./job.ts";
+import type { FreeSide, Job } from "./job.ts";
 
 export interface Defaults {
   sheet: { width: number; height: number; margin: number };
@@ -14,6 +14,8 @@ export interface Defaults {
   /** Common-line cutting (nest-layout 4's settings.commonLine); the kerf, mm (0 when left out): the DXF's cut paths. */
   commonLine?: boolean;
   kerf?: number;
+  /** The side of each run's last sheet kept clear for parts added later (nest-layout 4's settings.freeSide). */
+  freeSide?: FreeSide;
 }
 
 export interface JobType {
@@ -44,6 +46,7 @@ export function defaultsOf(job: Job): Defaults {
   if (job.byMaterial === false) d.byMaterial = false;
   if (job.commonLine) d.commonLine = true;
   if (job.kerf) d.kerf = job.kerf;
+  if (job.freeSide) d.freeSide = job.freeSide;
   return d;
 }
 
@@ -56,13 +59,14 @@ export function applyDefaults(job: Job, d: Defaults) {
   if (d.byMaterial === false) job.byMaterial = false; else delete job.byMaterial;
   if (d.commonLine) job.commonLine = true; else delete job.commonLine;
   if (d.kerf) job.kerf = d.kerf; else delete job.kerf;
+  if (d.freeSide) job.freeSide = d.freeSide; else delete job.freeSide;
 }
 
 /** Whether the job's settings are these (nothing changed by hand); with a bed, its size doesn't count. */
 export function sameAs(job: Job, d: Defaults, bed = false): boolean {
   const mine = defaultsOf(job), theirs: Defaults = { ...d, sheet: { ...d.sheet } };
   if (bed) { theirs.sheet.width = mine.sheet.width; theirs.sheet.height = mine.sheet.height; }
-  const norm = (x: Defaults) => JSON.stringify([x.sheet.width, x.sheet.height, x.sheet.margin, x.distance, x.partsInHoles, x.grain ?? "", x.maxSheets ?? 0, x.byMaterial !== false, !!x.commonLine, x.kerf ?? 0]);
+  const norm = (x: Defaults) => JSON.stringify([x.sheet.width, x.sheet.height, x.sheet.margin, x.distance, x.partsInHoles, x.grain ?? "", x.maxSheets ?? 0, x.byMaterial !== false, !!x.commonLine, x.kerf ?? 0, x.freeSide ?? ""]);
   return norm(mine) === norm(theirs);
 }
 

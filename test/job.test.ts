@@ -161,3 +161,17 @@ test("an export with common-line cutting opened into a job: on, with its kerf (i
   assert.equal(job.commonLine, true);
   assert.equal(job.kerf, 3);
 });
+
+test("keep free: the export asks for the side, an export opened into a job sets it, and nonsense is ignored", () => {
+  const job = newJob();
+  assert.equal(toExport(job).settings.freeSide, undefined);
+  job.freeSide = "top";
+  assert.equal(toExport(job).settings.freeSide, "top");
+  const opened = newJob();
+  const text = (side: unknown) => JSON.stringify({ format: "nest-layout 4", units: "mm", settings: { sheet: { width: 500, height: 300, margin: 10 }, distance: 3, freeSide: side }, parts: [] });
+  settingsFrom(opened, text("left"));
+  assert.equal(opened.freeSide, "left");
+  const other = newJob();
+  settingsFrom(other, text("up"));
+  assert.equal(other.freeSide, undefined);
+});
