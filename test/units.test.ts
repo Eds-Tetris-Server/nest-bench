@@ -51,3 +51,40 @@ test("shown in the field's unit, rounded so inches don't come out as 23.99999", 
 });
 
 test("an unknown unit id is mm", () => assert.equal(unitById("furlong").id, "mm"));
+
+import { UNIT_SETTINGS, sayLength, sayPair, setAllUnits, setUnitSetting, unitSetting } from "../src/units.ts";
+const store = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m }; };
+
+test("settings: mm until set, auto where it may be; nonsense refused", () => {
+  const s = store();
+  assert.equal(unitSetting("sw", s), "mm");
+  assert.equal(unitSetting("thickness", s), "auto");
+  assert.equal(unitSetting("cutting", s), "auto");
+  assert.ok(setUnitSetting("sw", "in", s));
+  assert.equal(unitSetting("sw", s), "in");
+  assert.ok(!setUnitSetting("sw", "auto", s), "width has no auto");
+  assert.ok(!setUnitSetting("sw", "furlong", s));
+  assert.ok(!setUnitSetting("nothing", "in", s));
+  s.m.set("nest-bench unit sh", "bogus");
+  assert.equal(unitSetting("sh", s), "mm", "a bad stored value reads as the default");
+  assert.equal(unitSetting("sw", null), "mm", "no storage: the default");
+});
+
+test("All inches: every setting, or all but those on auto", () => {
+  const s = store();
+  setAllUnits("in", s, true);
+  for (const x of UNIT_SETTINGS) assert.equal(unitSetting(x.key, s), x.auto ? "auto" : "in", x.key);
+  setAllUnits("in", s);
+  for (const x of UNIT_SETTINGS) assert.equal(unitSetting(x.key, s), "in", x.key);
+  setAllUnits("mm", s);
+  for (const x of UNIT_SETTINGS) assert.equal(unitSetting(x.key, s), "mm", x.key);
+});
+
+test("lengths in sentences: grouped, two or three decimals, with the unit", () => {
+  assert.equal(sayLength(1219.2, unitById("mm")), "1,219.2 mm");
+  assert.equal(sayLength(1219.2, unitById("in")), "48 in");
+  assert.equal(sayLength(6.35, unitById("in")), "0.25 in");
+  assert.equal(sayPair(609.6, 1219.2, unitById("in")), "24 × 48 in");
+  assert.equal(sayPair(1000, 600, unitById("mm")), "1,000 × 600 mm");
+  assert.equal(sayLength(1220, unitById("ft")), "4.003 ft");
+});

@@ -4,7 +4,7 @@ import { canWatch, checkLayout, commonLines, frameSvg, lastSheetUse, parseExport
 import { uuid } from "./uuid.ts";
 import type { ExportData, Frame, Best, Layout } from "nest-pack";
 import { COMMON_MATERIALS, COMMON_THICKNESSES, parseThickness, showThickness } from "./materials.ts";
-import { LENGTH_UNITS, type LengthUnit, parseLength, showLength as lengthIn, unitById, unitKey } from "./units.ts";
+import { LENGTH_UNITS, type LengthUnit, UNIT_SETTINGS, parseLength, sayLength, sayNumber, sayPair, setAllUnits, setUnitSetting, showLength as lengthIn, unitById, unitSetting } from "./units.ts";
 import { type Group, fileLabel, groupExport, groupStocks, joinedExport, joinLayouts, nestGroups, partGroups, sheetKind, splitLayout, stockFits, stockKey, stockOn } from "./groups.ts";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { BUILT_IN, type JobType, applyDefaults, usesLibrary, defaultsOf, hasPrints, loadTypes, newTypeId, sameAs, saveTypes, typeOf, usedType } from "./defaults.ts";
@@ -23,7 +23,7 @@ import { type PrintPart, bedOf, write3mf } from "./export/threemf.ts";
 import { usedArea } from "./offcut.ts";
 import { type StockSheet, storeEvents, backup, deleteHolding, deleteJob, deleteSheet, keepStorage, listHoldings, listJobs, listSheets, loadJob, restoreBackup, saveHolding, saveJob, saveSheet } from "./store.ts";
 import { DEMOS, type Demo } from "./demos.ts";
-import { type Holding, type HoldItem, circleItem, itemsFromDrawing, jobHolding, rectItem } from "./holding.ts";
+import { type Holding, type HoldItem, circleItem, itemLabel, itemsFromDrawing, jobHolding, rectItem } from "./holding.ts";
 
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -59,6 +59,7 @@ for (const button of panes) button.addEventListener("click", () => selectPane(bu
 const phone = matchMedia("(max-width: 46rem)");
 phone.addEventListener("change", () => { if (!phone.matches && workspace.dataset.pane === "nest") selectPane("parts"); });
 const jobsDialog = $<HTMLDialogElement>("jobs");
+const unitsDialog = $<HTMLDialogElement>("units");
 $("manage").addEventListener("click", () => jobsDialog.showModal());
 
 // ---------------------------------------------------------------- saving
@@ -479,7 +480,7 @@ function groupKind(g: Group): HTMLElement {
     menu.replaceChildren(el("option", { value: "auto", textContent: "auto" }), ...LENGTH_UNITS.map((u) => el("option", { value: u.id, textContent: u.name })));
     menu.value = unit;
     menu.addEventListener("change", () => {
-      try { localStorage.setItem(unitKey("thickness"), menu.value); } catch { /* not kept */ }
+      setUnitSetting("thickness", menu.value, unitStore());
       renderParts();
     });
     box.append(el("label", {}, "Thickness ", el("span", { className: "len" }, t, menu)));
@@ -490,8 +491,11 @@ function groupKind(g: Group): HTMLElement {
 function renderParts() {
   const next = new Map<number[], MeshRow>();
   const settings = toExport(job, []).settings;
-  const sheetWords = `the ${mm(job.sheet.width)} × ${mm(job.sheet.height)} mm sheet`;
+  const sheetWords = `the ${sheetSize(job.sheet.width, job.sheet.height)} sheet`;
   const big = new Set(parts.filter((p) => tooBigNow(p, settings)));
+  // (part sizes in the unit chosen for them, named in the column's heading)
+  const sizes = unitOf("parts");
+  $("sizehead").textContent = `Size (× thickness), ${sizes.name}`;
   const rows = parts.map((p) => {
     const e = job.edits[p.key] ??= {};
     const move = p.members?.[0]?.move;
@@ -542,7 +546,7 @@ function renderParts() {
     // too big for the sheet: said on the row, in red, so it isn't found only after a nest
     if (big.has(p)) from.after(el("div", { className: "toobignote", textContent: `Too big for ${sheetWords} at any angle it may take: it won't be nested.` }));
     const tr = el("tr", { className: [e.removed ? "removed" : "", big.has(p) ? "toobig" : ""].filter(Boolean).join(" ") }, thumb, el("td", {}, name, from, ...(matField ? [el("label", { className: "small matrow" }, "Material ", matField)] : [])),
-      el("td", { className: "num", textContent: `${mm(p.part.w)} × ${mm(p.part.h)}${p.part.t !== undefined ? ` × ${mm(p.part.t)}` : p.height !== undefined ? `, ${mm(p.height)} high` : ""}` }), el("td", {}, el("label", {}, "Copies ", copies)),
+      el("td", { className: "num", textContent: `${sayNumber(p.part.w, sizes)} × ${sayNumber(p.part.h, sizes)}${p.part.t !== undefined ? ` × ${sayNumber(p.part.t, sizes)}` : p.height !== undefined ? `, ${sayNumber(p.height, sizes)} high` : ""}` }), el("td", {}, el("label", {}, "Copies ", copies)),
       el("td", { hidden: flip.hidden, className: "faces" },
         el("label", { className: "check", title: "Keep the face shown in the preview on top", hidden: top.hidden }, top, "This side up"),
         el("label", { className: "check", title: p.source.kind === "step" ? "Turned over, its pockets would face down: off when the reader found it one side up" : "" }, flip, "Allow flip")),
@@ -553,7 +557,7 @@ function renderParts() {
   if ($("nestcard").hidden) {
     const { width, height } = job.sheet;
     $("blank").innerHTML = sheetSvg(width, height, [...(job.keepOut ?? []).filter((z) => !z.sheet), ...(stocksOf(job)[0]?.keepOut ?? []), ...(job.holdings ?? []).flatMap((h) => h.zones)]);
-    $("blank").prepend(el("figcaption", {}, `Sheet 1 · ${mm(width)} × ${mm(height)} mm`));
+    $("blank").prepend(el("figcaption", {}, `Sheet 1 · ${sheetSize(width, height)}`));
     $("blank").append(el("p", { className: "small" }, parts.length ? "Choose Nest to arrange the parts." : "Open files or drop them anywhere to begin."));
   }
   meshRows = next;
@@ -600,7 +604,7 @@ function renderParts() {
   $("sbymatl").title = `${plural(usedGroups.length, "group")}: ${usedGroups.map((g) => g.label).join("; ")}`;
   const ts = [...new Set(used.filter((p) => p.part.t !== undefined).map((p) => Math.round(p.part.t! * 100) / 100))].sort((a, b) => a - b);
   $("partsum").textContent = parts.length ? `${plural(used.length, "part")}, ${plural(used.reduce((n, p) => n + p.part.copies, 0), "copy", "copies")} to nest.` +
-    (ts.length > 1 && !nestGroups(job, parts).length ? ` They are not all one thickness (${ts.map(mm).join(", ")} mm): one sheet is one thickness, so leave some out.` : "") : "";
+    (ts.length > 1 && !nestGroups(job, parts).length ? ` They are not all one thickness (${ts.map(sayThickness).join(", ")}): one sheet is one thickness, so leave some out.` : "") : "";
   const bigUsed = used.filter((p) => big.has(p) && !job.edits[p.key]?.removed);
   $("partbig").textContent = bigUsed.length ? `${plural(bigUsed.length, "part is", "parts are")} too big for ${sheetWords} (marked red): ${bigUsed.length > 1 ? "they" : "it"} won't be nested. A bigger sheet, or leave ${bigUsed.length > 1 ? "them" : "it"} out.` : "";
   $("partbig").hidden = !bigUsed.length;
@@ -648,14 +652,16 @@ function renderDefaults() {
 
 // ---------------------------------------------------------------- lengths, each field in its own unit (units.ts)
 
-/** The unit a length field is shown in (kept in this browser; mm until another is chosen). */
-function unitOf(field: string): LengthUnit { try { return unitById(localStorage.getItem(unitKey(field))); } catch { return unitById("mm"); } }
+/** This browser's storage, for the units (none when it can't be had). */
+function unitStore(): Storage | null { try { return localStorage; } catch { return null; } }
+/** The unit a length is typed or shown in (the Units window, or the field's own menu: one setting; mm until set). */
+function unitOf(field: string): LengthUnit { return unitById(unitSetting(field, unitStore())); }
 /** A field's unit menu: chosen, it is kept and the field shown again in it (`again`). */
 function unitMenu(select: HTMLSelectElement, field: string, again: () => void) {
   select.replaceChildren(...LENGTH_UNITS.map((u) => el("option", { value: u.id, textContent: u.name })));
   select.value = unitOf(field).id;
   select.addEventListener("change", () => {
-    try { localStorage.setItem(unitKey(field), select.value); } catch { /* not kept */ }
+    setUnitSetting(field, select.value, unitStore());
     again();
   });
 }
@@ -667,9 +673,45 @@ function readLength(input: HTMLInputElement, field: string, ok: (mm: number) => 
   return good ? v : undefined;
 }
 /** The unit thicknesses are shown in: "auto" (inches when a whole number of 64ths, else mm), or a unit's id. */
-function thicknessUnit(): string { try { const u = localStorage.getItem(unitKey("thickness")); return u && LENGTH_UNITS.some((x) => x.id === u) ? u : "auto"; } catch { return "auto"; } }
+function thicknessUnit(): string { return unitSetting("thickness", unitStore()); }
+/** A thickness in a sentence, in the thickness unit ("auto": 1/4", or 6 mm). */
+function sayThickness(t: number): string { const u = thicknessUnit(); return u === "auto" ? showThickness(t) : sayLength(t, unitById(u)); }
+/** A sheet's size in a sentence: "24 × 48 in". */
+const sheetSize = (w: number, h: number) => sayPair(w, h, unitOf("sheets"));
 /** A length shown in a field's unit. */
 function inUnit(mm: number, field: string): string { return lengthIn(mm, unitOf(field)); }
+
+/** The Units window: a menu for each setting (units.ts's UNIT_SETTINGS), typed-in ones first. */
+function renderUnits() {
+  const row = (x: (typeof UNIT_SETTINGS)[number]) => {
+    const menu = el("select", { className: "unit" }) as HTMLSelectElement;
+    menu.setAttribute("aria-label", `${x.label} units`);
+    menu.dataset.setting = x.key;
+    menu.replaceChildren(...(x.auto ? [el("option", { value: "auto", textContent: "auto" })] : []),
+      ...LENGTH_UNITS.map((u) => el("option", { value: u.id, textContent: u.name })));
+    menu.value = unitSetting(x.key, unitStore());
+    menu.addEventListener("change", () => { setUnitSetting(x.key, menu.value, unitStore()); unitsChanged(); });
+    const words = el("td", {}, x.label, ...(x.auto ? [el("div", { className: "small", textContent: `auto: ${x.autoSays}` })] : []));
+    return el("tr", {}, words, el("td", {}, menu));
+  };
+  $("unitstyped").replaceChildren(...UNIT_SETTINGS.filter((x) => x.typed).map(row));
+  $("unitsshown").replaceChildren(...UNIT_SETTINGS.filter((x) => !x.typed).map(row));
+}
+/** Units changed: everything that shows a length, shown again. */
+function unitsChanged() {
+  renderUnits();
+  for (const sel of document.querySelectorAll<HTMLSelectElement>("select.unit[data-for]")) sel.value = unitOf(sel.dataset.for!).id;
+  renderSheet();
+  renderParts();
+  showState();
+}
+$("unitsbtn").addEventListener("click", () => { renderUnits(); unitsDialog.showModal(); });
+$("unitsmm").addEventListener("click", () => { setAllUnits("mm", unitStore()); unitsChanged(); });
+$("unitsin").addEventListener("click", () => { setAllUnits("in", unitStore()); unitsChanged(); });
+$("unitsreset").addEventListener("click", () => {
+  for (const x of UNIT_SETTINGS) setUnitSetting(x.key, x.auto ? "auto" : "mm", unitStore());
+  unitsChanged();
+});
 
 function renderSheet() {
   renderDefaults();
@@ -818,7 +860,9 @@ function stopRun() {
 }
 
 /** A length cut: mm under a metre, else m. */
-const showLength = (mm: number) => (mm < 1000 ? `${Math.round(mm)} mm` : `${(mm / 1000).toFixed(mm < 10000 ? 2 : 1)} m`);
+// (the cutting saved: "auto" as before, mm or from 1 m in m; else in the unit chosen for it)
+const showLength = (mm: number) => unitSetting("cutting", unitStore()) !== "auto" ? sayLength(mm, unitOf("cutting")) :
+  mm < 1000 ? `${Math.round(mm)} mm` : `${(mm / 1000).toFixed(mm < 10000 ? 2 : 1)} m`;
 
 function showState() {
   if (!data) return;
@@ -1070,7 +1114,7 @@ $("nestdxf").addEventListener("click", () => {
     const files = dxfFiles(fileSplit(), job, parts, data, best.layout, best.sheets, sheetNames, paths)
       .map((f) => ({ name: `${splitName(fileBase(), f.label)} ${plural(f.sheets, "sheet")}.dxf`, bytes: f.text }));
     downloadFiles(files, "application/dxf", `${fileBase()} ${plural(files.length, "DXF", "DXFs")}.zip`);
-    const what = paths ? `the cut paths of a ${shownMm(job.kerf!)} kerf` : "the parts' lines";
+    const what = paths ? `the cut paths of a ${sayLength(job.kerf!, unitOf("skerf"))} kerf` : "the parts' lines";
     const common = data.settings.commonLine ? ", shared cuts on COMMON" : "";
     $("nestsaid").textContent = `${files.length > 1 ? `${files.length} DXFs saved (a zip)` : "DXF saved"}, in mm, ${what}: outlines on CUT-OUTSIDE, holes on CUT-INSIDE (cut those first)${common}, the sheets' edges on SHEET.`;
   } catch (e) { $("nestsaid").textContent = (e as Error).message; }
@@ -1084,7 +1128,6 @@ const CUT_KEY = "nest-bench dxf cut paths";
 const cutPaths = () => (job.kerf ?? 0) > 0 && $<HTMLInputElement>("nestcut").checked;
 $<HTMLInputElement>("nestcut").checked = localStorage.getItem(CUT_KEY) !== "no";
 $<HTMLInputElement>("nestcut").addEventListener("change", () => localStorage.setItem(CUT_KEY, $<HTMLInputElement>("nestcut").checked ? "yes" : "no"));
-const shownMm = (v: number) => `${Math.round(v * 1000) / 1000} mm`;
 /** Whether the STEP has each sheet's stock (kept in this browser). */
 const STOCK_KEY = "nest-bench step stock";
 const withStock = () => $<HTMLInputElement>("neststock").checked;
@@ -1305,7 +1348,7 @@ async function renderLibrary() {
     // several can be chosen: each goes to the parts of its kind (two of one kind: their sheets 1 and 2)
     const chosen = stocksOf(job).some((x) => x.id === s.id);
     const use = el("button", { type: "button", className: chosen ? "linkish" : "button", textContent: chosen ? "Don't use it" : "Use it in this job", disabled: !chosen && !fits(s),
-      title: !sized(s) ? `Not this job's sheet size (${mm(job.sheet.width)} × ${mm(job.sheet.height)} mm)` : !ofKind(s) ? `This job has no parts of ${kindLabel(s)}` : "" });
+      title: !sized(s) ? `Not this job's sheet size (${sheetSize(job.sheet.width, job.sheet.height)})` : !ofKind(s) ? `This job has no parts of ${kindLabel(s)}` : "" });
     use.addEventListener("click", () => {
       const list = stocksOf(job).filter((x) => x.id !== s.id);
       if (!chosen) {
@@ -1325,7 +1368,7 @@ async function renderLibrary() {
       renderLibrary();
     });
     return el("div", { className: `libitem${chosen ? " current" : ""}${fits(s) || chosen ? "" : " unfit"}` }, pic, name,
-      el("p", { className: "small", textContent: `${stockKey(s) ? `${kindLabel(s)} · ` : ""}${mm(s.width)} × ${mm(s.height)} mm · ${Math.round((1 - s.used) * 100)}% left · cut for ${s.jobs.join(", ")}` }),
+      el("p", { className: "small", textContent: `${stockKey(s) ? `${kindLabel(s)} · ` : ""}${sheetSize(s.width, s.height)} · ${Math.round((1 - s.used) * 100)}% left · cut for ${s.jobs.join(", ")}` }),
       el("div", { className: "row" }, use, del));
   }));
   showStock();
@@ -1393,7 +1436,8 @@ function holdingCard(h: Holding, t: JobType, types: JobType[]): HTMLElement {
   const list = el("ul", { className: "holdzones small" }, ...h.items.map((item, k) => {
     const out = el("button", { type: "button", className: "linkish small", textContent: "Take out", title: `Take out ${item.label}` });
     out.addEventListener("click", () => { h.items.splice(k, 1); holdingChanged(h); });
-    return el("li", {}, el("span", { textContent: item.label }), out);
+    const zu = unitOf("holding");
+    return el("li", {}, el("span", { textContent: itemLabel(item.label, (v) => sayNumber(v, zu), zu.name) }), out);
   }));
   const kind = el("select", {}, el("option", { value: "rect", textContent: "Rectangle" }), el("option", { value: "circle", textContent: "Circle" }));
   const field = (label: string) => { const i = el("input", { type: "text", spellcheck: false, autocomplete: "off", className: "holdnum" }); i.setAttribute("aria-label", label); return [i, el("label", {}, `${label} `, i)] as const; };
@@ -1444,7 +1488,7 @@ $("holdnew").addEventListener("click", async () => {
 });
 
 /** A library sheet's material and thickness, as words. */
-const kindLabel = (s: { material?: string; t?: number }) => [s.material, s.t !== undefined ? `${mm(s.t)} mm` : ""].filter(Boolean).join(", ");
+const kindLabel = (s: { material?: string; t?: number }) => [s.material, s.t !== undefined ? sayThickness(s.t) : ""].filter(Boolean).join(", ");
 
 function showStock() {
   const stocks = stocksOf(job);

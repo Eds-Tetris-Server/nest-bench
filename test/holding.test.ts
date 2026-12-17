@@ -27,3 +27,12 @@ test("workholding from a drawing: its closed shapes, from the sheet layer's corn
   assert.throws(() => itemsFromDrawing("bed.dxf", dxf([sheet])), /no closed shapes besides the sheet/);
   assert.throws(() => itemsFromDrawing("bed.stl", "solid x"), /isn't a DXF or SVG/);
 });
+
+test("an item's words in another unit", async () => {
+  const { itemLabel, rectItem, circleItem } = await import("../src/holding.ts");
+  const inch = (mm: number) => String(Math.round((mm / 25.4) * 1000) / 1000);
+  assert.equal(itemLabel(rectItem(25.4, 25.4, 50.8, 12.7).label, inch, "in"), "Rectangle 2 × 0.5 at 1, 1 in");
+  assert.equal(itemLabel(circleItem(127, -12.7, 6.35).label, inch, "in"), "Circle ⌀0.25 at 5, -0.5 in");
+  assert.equal(itemLabel("Shape 100 × 50 at 0, 0", inch, "in"), "Shape 3.937 × 1.969 at 0, 0 in");
+  assert.equal(itemLabel("Something else", inch, "in"), "Something else");
+});

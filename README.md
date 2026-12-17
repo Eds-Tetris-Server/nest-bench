@@ -29,6 +29,10 @@ On the web: https://nest.spunwave.com, built from `main` (the beta, built from `
 - **Keep free** (a sheet option): the side of the last sheet (right, left, top or bottom) kept clear for parts added
   later: nest-pack packs that sheet against the other side (`settings.freeSide`); earlier sheets are filled as ever.
   Automatic: nest-pack picks. Kept with a job type's defaults, so a type can open every Onshape link with it.
+- **Units:** every length typed in has a unit menu beside it (mm, cm, m, in, ft), and takes a unit typed with the
+  number ("24 in", 1/4", "610 mm") whatever the menu says. The Units window (top right) sets them all in one place,
+  each on its own, and the units lengths are shown in (part sizes, sheet sizes, the cutting saved); All mm, All
+  inches, or back to the defaults (mm; thickness "auto": 1/4" or mm). Kept in this browser and in the backup; jobs keep mm.
 - **Kerf** (a sheet option, for cutting): the cut's width. The DXF then draws the cut paths: each outline half the
   kerf outside its part and each hole half the kerf inside it, outside corners rounded, so a laser's parts come out
   true (untick "Cut paths" by the DXF button for the parts' own lines, for CAM that offsets the tool itself). 0: the

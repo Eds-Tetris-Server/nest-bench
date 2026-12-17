@@ -20,6 +20,7 @@
       <h1><img src="logo/nest-bench.svg" width="28" height="28" alt="">nest-bench</h1>
       <span class="jobname"><label>Job <input id="jobname" type="text" spellcheck="false" autocomplete="off"></label>
         <button id="newjob" title="Start a new job (this one is kept in Saved jobs)">New</button></span>
+      <button id="unitsbtn" title="What each length is typed and shown in">Units</button>
       <button id="manage">Saved jobs</button>
     </div>
   </header>
@@ -45,7 +46,7 @@
       <div id="sources"></div>
       <table class="partlist" id="partlist" hidden>
         <thead>
-          <tr><th></th><th>Part</th><th>Size (× thickness), mm</th><th>Copies</th><th>Face</th><th>Turn</th><th></th></tr>
+          <tr><th></th><th>Part</th><th id="sizehead">Size (× thickness), mm</th><th>Copies</th><th>Face</th><th>Turn</th><th></th></tr>
         </thead>
         <tbody id="partrows"></tbody>
       </table>
@@ -160,6 +161,21 @@
         <button type="button" class="linkish" id="jobcopymain" hidden>Copy everything from nest.spunwave.com</button>
         <input type="file" id="backupfile" accept=".zip,.json,application/zip,application/json" hidden>
       </div>
+  </dialog>
+
+  <dialog id="units" aria-labelledby="unitshead">
+      <form method="dialog" class="toolbar"><h2 id="unitshead">Units</h2><button>Close</button></form>
+      <p class="small">What each length is typed and shown in, in this browser. A field's own unit menu is the same
+        setting. A number typed with its unit (24 in, 1/4", 610 mm) is read whatever the setting says; jobs keep mm.</p>
+      <div class="row">
+        <button type="button" class="linkish" id="unitsmm">All mm</button>
+        <button type="button" class="linkish" id="unitsin">All inches</button>
+        <button type="button" class="linkish" id="unitsreset">Back to the defaults</button>
+      </div>
+      <table class="unitstable">
+        <thead><tr><th>Typed in</th><th>Unit</th></tr></thead><tbody id="unitstyped"></tbody>
+        <thead><tr><th>Shown</th><th>Unit</th></tr></thead><tbody id="unitsshown"></tbody>
+      </table>
   </dialog>
 
   <footer class="inside">

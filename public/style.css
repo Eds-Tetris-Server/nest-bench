@@ -289,3 +289,7 @@ nav { display: none; }
 .len select.unit { flex: 0 0 auto; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; padding-inline: .3rem; }
 .fields .len { width: 100%; }
 .groupkind .len input.thick { width: 7rem; flex: 0 1 auto; }
+.unitstable { width: 100%; border-collapse: collapse; margin-top: .6rem; }
+.unitstable th { text-align: left; font-weight: 600; padding: .6rem 0 .2rem; }
+.unitstable td { padding: .2rem 0; }
+.unitstable td:last-child { text-align: right; }

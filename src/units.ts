@@ -59,3 +59,69 @@ export function showLength(mm: number, unit: LengthUnit): string {
 
 /** The key in this browser's storage of a field's unit. */
 export const unitKey = (field: string) => `nest-bench unit ${field}`;
+
+// ---------------------------------------------------------------- the Units window: what is in which unit
+
+/**
+ * Everything that has a unit, and what it may be. `typed`: a field one types into (its own menu changes the same
+ * setting); otherwise only shown. `auto`: it may also be "auto", which has its own rule (`autoSays`).
+ */
+export interface UnitSetting { key: string; label: string; typed: boolean; auto?: boolean; autoSays?: string }
+
+export const UNIT_SETTINGS: UnitSetting[] = [
+  { key: "sw", label: "Sheet width", typed: true },
+  { key: "sh", label: "Sheet height", typed: true },
+  { key: "sm", label: "Margin", typed: true },
+  { key: "sd", label: "Part gap", typed: true },
+  { key: "skerf", label: "Kerf", typed: true },
+  { key: "thickness", label: "Thickness", typed: true, auto: true, autoSays: "inches when a whole number of 64ths, else mm" },
+  { key: "holding", label: "Workholding zones", typed: true },
+  { key: "parts", label: "Part sizes, in the parts list", typed: false },
+  { key: "sheets", label: "Sheet sizes shown (captions, library, messages)", typed: false },
+  { key: "cutting", label: "Cutting saved, under the layout", typed: false, auto: true, autoSays: "mm, or m from 1 m" },
+];
+
+/** Where the settings are kept (localStorage in the page; a Map in tests). */
+export interface UnitStore { getItem(k: string): string | null; setItem(k: string, v: string): void }
+
+/** A setting's value: a unit's id, or "auto" where allowed. Not set: "auto" where allowed, else "mm". */
+export function unitSetting(key: string, store: UnitStore | null): string {
+  const s = UNIT_SETTINGS.find((x) => x.key === key);
+  let v: string | null = null;
+  try { v = store?.getItem(unitKey(key)) ?? null; } catch { /* not readable: the default */ }
+  if (v === "auto" && s?.auto) return v;
+  if (v && LENGTH_UNITS.some((u) => u.id === v)) return v;
+  return s?.auto ? "auto" : "mm";
+}
+
+/** Sets one; an id it can't be is refused (false). */
+export function setUnitSetting(key: string, value: string, store: UnitStore | null): boolean {
+  const s = UNIT_SETTINGS.find((x) => x.key === key);
+  if (!s || !(LENGTH_UNITS.some((u) => u.id === value) || (value === "auto" && s.auto))) return false;
+  try { store?.setItem(unitKey(key), value); } catch { /* not kept */ }
+  return true;
+}
+
+/** Every setting to one unit ("All mm", "All inches"); those with auto keep it when `keepAuto`. */
+export function setAllUnits(unit: string, store: UnitStore | null, keepAuto = false) {
+  for (const s of UNIT_SETTINGS) {
+    if (keepAuto && s.auto && unitSetting(s.key, store) === "auto") continue;
+    setUnitSetting(s.key, unit, store);
+  }
+}
+
+/** How many decimals a length shown in a sentence has (fewer than a field: it is read, not edited). */
+const SHOWN: Record<string, number> = { mm: 2, cm: 2, m: 3, in: 3, ft: 3 };
+
+/** A length shown in a sentence: the number, grouped ("1,219.2"), then the unit ("1,219.2 mm", "48 in"). */
+export function sayLength(mm: number, unit: LengthUnit): string {
+  return `${sayNumber(mm, unit)} ${unit.name}`;
+}
+/** The number alone, as sayLength writes it. */
+export function sayNumber(mm: number, unit: LengthUnit): string {
+  const d = SHOWN[unit.id] ?? 2;
+  const v = Math.round((mm / unit.mm) * 10 ** d) / 10 ** d;
+  return (Object.is(v, -0) ? 0 : v).toLocaleString("en-US", { maximumFractionDigits: d });
+}
+/** A width and a height: "24 × 48 in". */
+export const sayPair = (w: number, h: number, unit: LengthUnit) => `${sayNumber(w, unit)} × ${sayNumber(h, unit)} ${unit.name}`;

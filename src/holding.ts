@@ -24,6 +24,19 @@ export interface JobHolding { id: string; name: string; zones: Zone[] }
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const num = (v: number) => String(r3(v));
 
+/**
+ * An item's words with its numbers (mm, as kept) in another unit: `say` writes one number, `unit` names the unit at
+ * the end ("Rectangle 2 × 0.5 at 1, 1 in"). Words in another form are kept as they are.
+ */
+export function itemLabel(label: string, say: (mm: number) => string, unit: string): string {
+  const n = String.raw`(-?\d+(?:\.\d+)?)`;
+  const box = label.match(new RegExp(`^(Rectangle|Shape) ${n} × ${n} at ${n}, ${n}$`));
+  if (box) return `${box[1]} ${say(+box[2])} × ${say(+box[3])} at ${say(+box[4])}, ${say(+box[5])} ${unit}`;
+  const circle = label.match(new RegExp(`^Circle ⌀${n} at ${n}, ${n}$`));
+  if (circle) return `Circle ⌀${say(+circle[1])} at ${say(+circle[2])}, ${say(+circle[3])} ${unit}`;
+  return label;
+}
+
 /** A rectangle from its corner nearest the sheet's corner (x, y) and its size. */
 export function rectItem(x: number, y: number, w: number, h: number): HoldItem {
   return { label: `Rectangle ${num(w)} × ${num(h)} at ${num(x)}, ${num(y)}`, zone: { outline: [x, y, 0, x + w, y, 0, x + w, y + h, 0, x, y + h, 0] } };
