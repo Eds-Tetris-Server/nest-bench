@@ -975,9 +975,10 @@ $("nestlive").addEventListener("toggle", () => run?.watch($<HTMLDetailsElement>(
 $("nestgo").addEventListener("click", startRun);
 $("neststop").addEventListener("click", () => { stopRun(); ended = "Stopped."; showState(); });
 
-// Anonymous usage counts for spunwave's own Umami (stats.spunwave.com/s.js, loaded by index.html on
-// nest.spunwave.com and beta.nest.spunwave.com only, and not when the browser asks for Do Not Track): an event name
-// such as "nest" or "export-dxf", never a file name or anything in the job. Does nothing when the script isn't there.
+// Anonymous usage counts for spunwave's own Umami (stats.spunwave.com/s.js, on nest.spunwave.com and
+// beta.nest.spunwave.com only, and not when the browser asks for Do Not Track): an event name such as "nest" or
+// "export-dxf", never a file name or anything in the job. Does nothing when the script isn't there, and this fork's
+// index.html doesn't load it: its GitHub Pages site counts nothing.
 function count(event: string) {
   try { (window as { umami?: { track?: (name: string) => void } }).umami?.track?.(event); } catch { /* counting never gets in the way */ }
 }

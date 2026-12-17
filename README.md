@@ -89,3 +89,5 @@ exception, and the rest) is listed in the THIRD-PARTY.md the build writes into `
 - Rollback: revert the commit and push, or on the server `nest-pull rollback main` (or `beta`), which serves the build
   before it until the next push. `nest-pull list` shows the last five builds.
 - `.github/workflows/pages.yml` also still publishes `main` on GitHub Pages (https://itsjupiter21.github.io/nest-bench/).
+  This fork (Eds-Tetris-Server) publishes its `main` there too: https://eds-tetris-server.github.io/nest-bench/, with
+  nest-pack from the fork's Keep free commit and without the visit counter.

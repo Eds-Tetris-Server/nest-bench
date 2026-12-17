@@ -18,7 +18,7 @@
     "@noble/hashes": "2.0.1",
     "clipper-lib": "6.4.2",
     "fflate": "0.8.4",
-    "nest-pack": "github:ItsJupiter21/nest-pack#v0.10.0"
+    "nest-pack": "github:Eds-Tetris-Server/nest-pack#407c337b3c69ab71123df5972dbbb75fb9545866"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
